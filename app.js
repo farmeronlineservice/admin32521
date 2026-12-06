@@ -141,11 +141,17 @@
       setTimeout(() => { if ($("tokFilter")) { $("tokFilter").value = "temp_approved"; renderTokens(); } }, 100);
     };
   }
+  if ($("passNavBadge")) {
+    $("passNavBadge").onclick = () => {
+      const btn = document.querySelector('.nav[data-tab="passreq"]');
+      if (btn) btn.click();
+    };
+  }
 
 
   let _lastSoundAt = 0;
   function updatePendingNav() {
-    let pend = 0, temp = 0, userPend = 0;
+    let pend = 0, temp = 0, userPend = 0, passPend = 0;
     Object.values(allTokenReqs || {}).forEach((r) => {
       if (!r) return;
       if (r.status === "pending") pend++;
@@ -153,6 +159,9 @@
     });
     Object.values(allUsers || {}).forEach((u) => {
       if (u && u.status === "pending") userPend++;
+    });
+    Object.values(allPass || {}).forEach((p) => {
+      if (p && (p.status || "pending") === "pending") passPend++;
     });
     const n = pend + userPend;
     const badge = $("pendingNavBadge");
@@ -170,9 +179,16 @@
         tb.textContent = temp + " Temp";
       } else tb.style.display = "none";
     }
-    // sound
+    const pb = $("passNavBadge");
+    if (pb) {
+      if (passPend > 0) {
+        pb.style.display = "inline-block";
+        pb.textContent = passPend + " Pass";
+      } else pb.style.display = "none";
+    }
+    // sound (token / retailer / password pending)
     const soundOn = settings.pendingSoundEnabled !== false;
-    if ((pend + temp + userPend) > 0 && soundOn && Date.now() - _lastSoundAt > 8000) {
+    if ((pend + temp + userPend + passPend) > 0 && soundOn && Date.now() - _lastSoundAt > 8000) {
       const audio = $("pendingAudio");
       if (audio) {
         try {
@@ -240,6 +256,7 @@
           if (r && (r.status === "pending" || r.status === "temp_approved")) pc++;
         });
         Object.values(allUsers || {}).forEach((x) => { if (x && x.status === "pending") pc++; });
+        Object.values(allPass || {}).forEach((x) => { if (x && (x.status || "pending") === "pending") pc++; });
         fbSet("meta/pendingCount", pc).catch(() => {});
       } catch (e) {}
       allPass = p || {}; settings = s || {};
@@ -784,17 +801,99 @@
     tbody.innerHTML = "";
     list.forEach(([id, r]) => {
       if (!r) return;
+      const name = r.userName || r.name || "—";
+      const mobile = r.userMobile || r.mobile || "";
+      const userId = r.userId || (mobile ? ("u_" + String(mobile).replace(/\D/g, "")) : "");
+      const hint = r.hint || r.newPasswordHint || "";
+      const st = r.status || "pending";
+      const savedPass = r.newPassword || "";
       const tr = document.createElement("tr");
-      tr.innerHTML = `<td>${fmtDate(r.createdAt)}</td><td>${esc(r.mobile)}</td><td>${esc(r.name || "")}</td>
-        <td>${esc(r.status || "pending")}</td>
-        <td><button class="btn btn-sm btn-danger" data-id="${esc(id)}">Del</button></td>`;
+      if (st === "pending") tr.style.background = "rgba(124,58,237,0.12)";
+      tr.innerHTML = `
+        <td>${fmtDate(r.createdAt)}</td>
+        <td><b>${esc(name)}</b><div class="muted" style="font-size:11px">${esc(userId)}</div></td>
+        <td>${esc(mobile)}</td>
+        <td class="muted">${esc(hint || "—")}</td>
+        <td>
+          <input type="text" data-pass-input="${esc(id)}" value="${esc(savedPass)}"
+            placeholder="New password" style="width:110px;padding:4px 6px;border-radius:6px;border:1px solid #334155;background:#0f172a;color:#e2e8f0">
+        </td>
+        <td><span class="badge ${st === "pending" ? "err" : ""}">${esc(st)}</span></td>
+        <td style="white-space:nowrap">
+          <button class="btn btn-sm btn-primary" data-act="save" data-id="${esc(id)}" data-uid="${esc(userId)}">Save</button>
+          <button class="btn btn-sm" data-act="wa" data-id="${esc(id)}" data-mobile="${esc(mobile)}" data-name="${esc(name)}" style="background:#25D366;color:#fff">WhatsApp</button>
+          <button class="btn btn-sm btn-danger" data-act="del" data-id="${esc(id)}">Del</button>
+        </td>`;
       tbody.appendChild(tr);
     });
+    if (!list.length) tbody.innerHTML = '<tr><td colspan="7" class="muted">No password requests</td></tr>';
     tbody.onclick = async (e) => {
-      const b = e.target.closest("button");
+      const b = e.target.closest("button[data-act]");
       if (!b) return;
-      await fbSet("password_requests/" + b.dataset.id, null);
-      await loadAll(true);
+      const act = b.dataset.act;
+      const id = b.dataset.id;
+      const row = (allPass || {})[id] || {};
+      const mobile = b.dataset.mobile || row.userMobile || row.mobile || "";
+      const name = b.dataset.name || row.userName || row.name || "";
+      const userId = b.dataset.uid || row.userId || "";
+      if (act === "del") {
+        if (!confirm("Delete this password request?")) return;
+        await fbSet("password_requests/" + id, null);
+        await loadAll(true);
+        return;
+      }
+      if (act === "save") {
+        const inp = tbody.querySelector('input[data-pass-input="' + id + '"]');
+        const newPass = (inp && inp.value || "").trim();
+        if (!newPass || newPass.length < 4) {
+          alert("New password kam se kam 4 characters ka likhein");
+          return;
+        }
+        if (!userId) {
+          alert("User ID missing — request incomplete");
+          return;
+        }
+        const user = (allUsers || {})[userId];
+        if (!user) {
+          alert("Retailer user nahi mila: " + userId);
+          return;
+        }
+        await fbUpdate("users/" + userId, { password: newPass });
+        await fbUpdate("password_requests/" + id, {
+          status: "resolved",
+          newPassword: newPass,
+          resolvedAt: Date.now()
+        });
+        alert("Password save ho gaya: " + name + " / " + mobile);
+        await loadAll(true);
+        return;
+      }
+      if (act === "wa") {
+        const inp = tbody.querySelector('input[data-pass-input="' + id + '"]');
+        let newPass = (inp && inp.value || "").trim() || row.newPassword || "";
+        if (!newPass) {
+          newPass = prompt("WhatsApp pe bhejne ke liye naya password likhein:", row.hint || "");
+          if (!newPass) return;
+          if (inp) inp.value = newPass;
+        }
+        // Save if not yet resolved
+        if (userId && (allUsers || {})[userId]) {
+          await fbUpdate("users/" + userId, { password: newPass });
+          await fbUpdate("password_requests/" + id, {
+            status: "resolved",
+            newPassword: newPass,
+            resolvedAt: Date.now()
+          });
+        }
+        const mob = String(mobile).replace(/\D/g, "").slice(-10);
+        if (mob.length !== 10) {
+          alert("Valid mobile nahi hai");
+          return;
+        }
+        const msg = "Namaste " + (name || "") + " ji\n\nAapka Farmer ID Generator password update ho gaya hai.\n\nLogin Mobile: " + mob + "\nPassword: " + newPass + "\n\nDhanyavad!";
+        window.open("https://wa.me/91" + mob + "?text=" + encodeURIComponent(msg), "_blank");
+        await loadAll(true);
+      }
     };
   }
 

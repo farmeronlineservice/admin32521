@@ -83,6 +83,7 @@ audio#pendingAudio{display:none}
       <div class="topbar-actions">
         <span id="pendingNavBadge" class="badge err" style="display:none;cursor:pointer" title="Pending">0 Pending</span>
         <span id="tempNavBadge" class="badge" style="display:none;cursor:pointer;background:#f59e0b;color:#111" title="Temp approved">0 Temp</span>
+        <span id="passNavBadge" class="badge err" style="display:none;cursor:pointer;background:#7c3aed;color:#fff" title="Password requests">0 Pass</span>
         <span id="dbStatus" class="badge">…</span>
         <button class="btn btn-sm" id="btnRefresh">↻ Refresh</button>
       </div>
@@ -214,7 +215,7 @@ audio#pendingAudio{display:none}
     <section id="tab-passreq" class="tab hidden">
       <div class="pager" id="passPager"></div>
       <div class="card table-wrap">
-        <table><thead><tr><th>Time</th><th>Mobile</th><th>Name</th><th>Status</th><th></th></tr></thead>
+        <table><thead><tr><th>Time</th><th>Retailer</th><th>Mobile</th><th>Hint</th><th>New Password</th><th>Status</th><th>Actions</th></tr></thead>
         <tbody id="passTable"></tbody></table>
       </div>
     </section>
