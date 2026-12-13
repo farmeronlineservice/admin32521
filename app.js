@@ -9,6 +9,16 @@
   let _loadAllAt = 0;
   const LOAD_ALL_MIN_MS = 60000; // don't re-download full trees more than once/min
 
+  function dayStartMs(d) {
+    const x = d instanceof Date ? new Date(d) : new Date(d);
+    x.setHours(0, 0, 0, 0);
+    return x.getTime();
+  }
+  function dayEndMs(d) {
+    const x = d instanceof Date ? new Date(d) : new Date(d);
+    x.setHours(23, 59, 59, 999);
+    return x.getTime();
+  }
   function todayISO() {
     const d = new Date();
     return d.getFullYear() + "-" + String(d.getMonth() + 1).padStart(2, "0") + "-" + String(d.getDate()).padStart(2, "0");
@@ -434,13 +444,18 @@
     const q = (($("retSearch") && $("retSearch").value) || "").toLowerCase();
     const st = ($("retStatus") && $("retStatus").value) || "";
     const tokF = ($("retTokFilter") && $("retTokFilter").value) || "";
+    const autoPayF = ($("retAutoPayFilter") && $("retAutoPayFilter").value) || "";
     const verF = ($("retVersionFilter") && $("retVersionFilter").value) || "";
     const sort = ($("retSort") && $("retSort").value) || "new";
+    const retPs = parseInt(($("retPageSize") && $("retPageSize").value) || PAGE.ret, 10) || PAGE.ret;
+    PAGE.ret = retPs;
     let list = Object.entries(allUsers || {}).filter(([, u]) => u && u.status !== "pending");
     if (st) list = list.filter(([, u]) => u.status === st);
     if (tokF === "zero") list = list.filter(([, u]) => !(u.tokens > 0));
     if (tokF === "never") list = list.filter(([, u]) => !(u.totalUsed > 0));
     if (tokF === "has") list = list.filter(([, u]) => (u.tokens || 0) > 0);
+    if (autoPayF === "on") list = list.filter(([, u]) => u.autoApprovePayments !== false);
+    if (autoPayF === "off") list = list.filter(([, u]) => u.autoApprovePayments === false);
     if (verF) list = list.filter(([, u]) => String(u.lastVersion || "") === verF);
     if (q) list = list.filter(([, u]) => (u.name || "").toLowerCase().includes(q) || String(u.mobile || "").includes(q) || (u.address || "").toLowerCase().includes(q));
     list.sort((a, b) => {
@@ -570,7 +585,7 @@
     await loadAll(true);
   }
 
-  ["retSearch", "retStatus", "retTokFilter", "retVersionFilter", "retSort"].forEach((id) => {
+  ["retSearch", "retStatus", "retTokFilter", "retAutoPayFilter", "retVersionFilter", "retSort", "retPageSize"].forEach((id) => {
     if ($(id)) $(id).oninput = $(id).onchange = () => { pageState.ret = 1; renderRetailers(); };
   });
 
@@ -627,9 +642,47 @@
 
   function renderTokens() {
     const filt = ($("tokFilter") && $("tokFilter").value) || "";
+    const tokFrom = ($("tokFrom") && $("tokFrom").value) || "";
+    const tokTo = ($("tokTo") && $("tokTo").value) || "";
+    const tokPs = parseInt(($("tokPageSize") && $("tokPageSize").value) || PAGE.tok, 10) || PAGE.tok;
+    PAGE.tok = tokPs;
     let list = Object.entries(allTokenReqs || {}).filter(([, r]) => r);
     if (filt) list = list.filter(([, r]) => (r.status || "pending") === filt);
+    if (tokFrom) {
+      const fromMs = dayStartMs(tokFrom);
+      list = list.filter(([, r]) => (r.createdAt || 0) >= fromMs);
+    }
+    if (tokTo) {
+      const toMs = dayEndMs(tokTo);
+      list = list.filter(([, r]) => (r.createdAt || 0) <= toMs);
+    }
     list.sort((a, b) => (b[1].createdAt || 0) - (a[1].createdAt || 0));
+
+    // Summary cards (all statuses unless filtered by date)
+    try {
+      const now = new Date();
+      const t0 = dayStartMs(now);
+      const y = new Date(now); y.setDate(y.getDate() - 1);
+      const y0 = dayStartMs(y), y1 = dayEndMs(y);
+      const m0 = new Date(now.getFullYear(), now.getMonth(), 1).getTime();
+      let todayQ = 0, yestQ = 0, monthQ = 0, todayAmt = 0;
+      Object.values(allTokenReqs || {}).forEach((r) => {
+        if (!r) return;
+        const st = r.status || "pending";
+        if (st === "rejected") return;
+        const ts = r.createdAt || 0;
+        const q = parseInt(r.amount, 10) || 0;
+        const amt = Number(r.totalAmount) || 0;
+        if (ts >= t0) { todayQ += q; todayAmt += amt; }
+        if (ts >= y0 && ts <= y1) yestQ += q;
+        if (ts >= m0) monthQ += q;
+      });
+      setText("tokTodayQty", String(todayQ));
+      setText("tokYestQty", String(yestQ));
+      setText("tokMonthQty", String(monthQ));
+      setText("tokTodayAmt", "₹" + todayAmt);
+    } catch (e) {}
+
     const total = list.length;
     renderPager("tokPager", pageState.tok, total, PAGE.tok, (np) => { pageState.tok = np; renderTokens(); });
     const pages = Math.max(1, Math.ceil(total / PAGE.tok));
@@ -682,6 +735,14 @@
     };
   }
   if ($("tokFilter")) $("tokFilter").onchange = () => { pageState.tok = 1; renderTokens(); };
+  if ($("tokFrom")) $("tokFrom").onchange = () => { pageState.tok = 1; renderTokens(); };
+  if ($("tokTo")) $("tokTo").onchange = () => { pageState.tok = 1; renderTokens(); };
+  if ($("tokPageSize")) $("tokPageSize").onchange = () => { pageState.tok = 1; renderTokens(); };
+  if ($("btnTokDateClear")) $("btnTokDateClear").onclick = () => {
+    if ($("tokFrom")) $("tokFrom").value = "";
+    if ($("tokTo")) $("tokTo").value = "";
+    pageState.tok = 1; renderTokens();
+  };
 
   function renderDists() {
     const tbody = $("distTable");
@@ -749,6 +810,8 @@
   function renderLogs() {
     const q = (($("logSearch") && $("logSearch").value) || "").toLowerCase();
     const sort = ($("logSort") && $("logSort").value) || "new";
+    const logPs = parseInt(($("logPageSize") && $("logPageSize").value) || PAGE.log, 10) || PAGE.log;
+    PAGE.log = logPs;
     let list = Object.entries(allLogs || {}).map(([k, v]) => ({ id: k, ...(v || {}), timestamp: Number((v && v.timestamp) || (v && v.createdAt) || 0) })).filter((x) => x.timestamp);
     if (q) list = list.filter((x) => (x.userName || "").toLowerCase().includes(q) || String(x.userMobile || "").includes(q) || String(x.cscUserId || "").includes(q) || String(x.farmerId || "").includes(q));
     list.sort((a, b) => sort === "old" ? (a.timestamp || 0) - (b.timestamp || 0) : (b.timestamp || 0) - (a.timestamp || 0));
@@ -781,6 +844,7 @@
   }
   if ($("logSearch")) $("logSearch").oninput = () => { pageState.log = 1; renderLogs(); };
   if ($("logSort")) $("logSort").onchange = () => { pageState.log = 1; renderLogs(); };
+  if ($("logPageSize")) $("logPageSize").onchange = () => { pageState.log = 1; renderLogs(); };
   if ($("btnLogGenerate")) $("btnLogGenerate").onclick = () => loadLogsByDate();
   try { initLogDates(); } catch (e) {}
   if ($("btnClearLogs")) $("btnClearLogs").onclick = async () => {
@@ -982,6 +1046,7 @@
     setv("setBuyMsg", s.buyMessage || "");
     setv("setApproveMsg", s.approveMessage || `Namaste {name} ji\nAapka Farmer ID Generator account ready hai\nLogin Mobile: {mobile}\nPassword: {password}\nTokens: {tokens}\nInstall Guide Group:\n{group}\nUsage Guide Video:\n{video}\n\nDhanyavad!`);
     setv("setUpi", s.upiLink || "");
+    setv("setMinTokenQty", s.minTokenQty != null ? s.minTokenQty : 1);
     setv("rate1", s.rate1to5 != null ? s.rate1to5 : 20);
     setv("rate2", s.rate6to10 != null ? s.rate6to10 : 15);
     setv("rate3", s.rate11plus != null ? s.rate11plus : 10);
@@ -1004,7 +1069,8 @@
     alert("Saved"); await loadAll(true);
   };
   if ($("btnSaveRates")) $("btnSaveRates").onclick = async () => {
-    await fbUpdate("settings", { rate1to5: parseFloat($("rate1").value) || 20, rate6to10: parseFloat($("rate2").value) || 15, rate11plus: parseFloat($("rate3").value) || 10, razorpayEnabled: $("rzpEn").value === "1", razorpayKeyId: $("rzpKey").value.trim(), manualPaymentEnabled: $("setManualPay") ? $("setManualPay").value === "1" : true, moreServiceEnabled: $("setMoreEn").value === "1", moreServiceUrl: $("setMoreUrl").value.trim() });
+    const minQ = Math.max(1, parseInt(($("setMinTokenQty") && $("setMinTokenQty").value) || 1, 10) || 1);
+      await fbUpdate("settings", { minTokenQty: minQ, rate1to5: parseFloat($("rate1").value) || 20, rate6to10: parseFloat($("rate2").value) || 15, rate11plus: parseFloat($("rate3").value) || 10, razorpayEnabled: $("rzpEn").value === "1", razorpayKeyId: $("rzpKey").value.trim(), manualPaymentEnabled: $("setManualPay") ? $("setManualPay").value === "1" : true, moreServiceEnabled: $("setMoreEn").value === "1", moreServiceUrl: $("setMoreUrl").value.trim() });
     alert("Saved"); await loadAll(true);
   };
 
@@ -1066,10 +1132,10 @@
     exportCsv("users.csv", u);
   }
   function downloadLogsCsv() {
-    let l = "time,retailer,mobile,farmer,farmerId,cscId,village,taluka,district,state,pincode,tokensLeft,cost,portalUrl\n";
-    Object.values(allLogs || {}).forEach((x) => {
+    let l = "time,retailer,retailerMobile,farmerName,farmerId,cscId,village,taluka,district,state,pincode,mobile,tokensLeft,costCharged,portalUrl,userId,authUid,logId\n";
+    Object.entries(allLogs || {}).forEach(([id, x]) => {
       if (!x || !x.timestamp) return;
-      l += [new Date(x.timestamp).toISOString(), x.userName, x.userMobile, x.name, x.farmerId, x.cscUserId, x.village, x.taluka, x.district, x.state, x.pincode || x.pin, x.tokensLeft, x.costCharged, x.portalUrl]
+      l += [new Date(x.timestamp).toISOString(), x.userName, x.userMobile, x.name, x.farmerId, x.cscUserId, x.village, x.taluka, x.district, x.state, x.pincode || x.pin, x.mobile, x.tokensLeft, x.costCharged, x.portalUrl, x.userId, x.authUid, id]
         .map((v) => '"' + String(v == null ? "" : v).replace(/"/g, '""') + '"').join(",") + "\n";
     });
     exportCsv("logs-full.csv", l);

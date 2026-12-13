@@ -128,8 +128,10 @@ audio#pendingAudio{display:none}
         <input type="search" id="retSearch" placeholder="Search…">
         <select id="retStatus"><option value="">All status</option><option value="active">Active</option><option value="blocked">Blocked</option></select>
         <select id="retTokFilter"><option value="">All tokens</option><option value="zero">0 tokens (blue)</option><option value="never">Never used (red)</option><option value="has">Has tokens</option></select>
+        <select id="retAutoPayFilter"><option value="">Auto Pay: All</option><option value="on">Auto Pay ON</option><option value="off">Auto Pay OFF</option></select>
         <select id="retVersionFilter"><option value="">All versions</option></select>
         <select id="retSort"><option value="new">Newest</option><option value="old">Oldest</option><option value="name">Name</option><option value="tokens">Tokens</option><option value="used">Most used</option></select>
+        <select id="retPageSize"><option value="10">10 / page</option><option value="50">50 / page</option><option value="100">100 / page</option><option value="200">200 / page</option><option value="500">500 / page</option><option value="1000">1000 / page</option></select>
         <button class="btn btn-sm" id="btnExportRet">Export</button>
       </div>
       <div class="toolbar" id="bulkBar">
@@ -166,8 +168,18 @@ audio#pendingAudio{display:none}
     </section>
 
     <section id="tab-tokens" class="tab hidden">
+      <div class="stats" style="margin-bottom:10px">
+        <div class="stat"><div class="stat-n" id="tokTodayQty">0</div><div class="stat-l">Today Qty</div></div>
+        <div class="stat"><div class="stat-n" id="tokYestQty">0</div><div class="stat-l">Yesterday Qty</div></div>
+        <div class="stat"><div class="stat-n" id="tokMonthQty">0</div><div class="stat-l">This Month Qty</div></div>
+        <div class="stat"><div class="stat-n" id="tokTodayAmt">₹0</div><div class="stat-l">Today Amount</div></div>
+      </div>
       <div class="toolbar">
         <select id="tokFilter"><option value="">All</option><option value="pending">Pending</option><option value="temp_approved">Temp</option><option value="approved">Approved</option><option value="rejected">Rejected</option></select>
+        <label>From <input type="date" id="tokFrom"></label>
+        <label>To <input type="date" id="tokTo"></label>
+        <button type="button" class="btn btn-sm" id="btnTokDateClear">Clear dates</button>
+        <select id="tokPageSize"><option value="10">10 / page</option><option value="50">50 / page</option><option value="100">100 / page</option><option value="200">200 / page</option><option value="500">500 / page</option><option value="1000">1000 / page</option></select>
       </div>
       <div class="pager" id="tokPager"></div>
       <div class="card table-wrap">
@@ -198,6 +210,7 @@ audio#pendingAudio{display:none}
         <button type="button" class="btn btn-sm btn-primary" id="btnLogGenerate">Generate</button>
         <input type="search" id="logSearch" placeholder="Search retailer / farmer / CSC…">
         <select id="logSort"><option value="new">Newest</option><option value="old">Oldest</option></select>
+        <select id="logPageSize"><option value="10">10 / page</option><option value="50">50 / page</option><option value="100">100 / page</option><option value="200">200 / page</option><option value="500">500 / page</option><option value="1000">1000 / page</option></select>
       </div>
       <div class="toolbar">
         <button type="button" class="btn btn-sm" id="btnExportLogs">Export logs</button>
@@ -295,6 +308,7 @@ audio#pendingAudio{display:none}
         </div>
         <div class="card">
           <h3>Rates / Razorpay / More</h3>
+          <label>Min token qty (buy)</label><input type="number" id="setMinTokenQty" value="1" min="1" max="500" title="Retailer isse kam tokens request nahi kar sakta">
           <label>Rate 1–5</label><input type="number" id="rate1" value="20">
           <label>Rate 6–10</label><input type="number" id="rate2" value="15">
           <label>Rate 11+</label><input type="number" id="rate3" value="10">
