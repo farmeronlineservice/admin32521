@@ -794,57 +794,57 @@
 
 
   async function convertRetailerToDistributor(uid, mode) {
-    // mode: "dual" (Dist+Retailer, default) | "dist_only"
+    // mode: "dual" (default, show in BOTH lists) | "dist_only"
     const u = allUsers[uid];
     if (!u) return alert("Retailer not found");
     mode = mode || "dual";
     const msg = mode === "dual"
-      ? ((u.name || uid) + " ko Dist+Retailer banayein?\nSame password se Extension + Distributor panel dono chalenge. Commission bhi milega.")
-      : ((u.name || uid) + " ko sirf Distributor banayein?\nRetailer login band ho sakta hai.");
+      ? ((u.name || uid) + " ko Dist+Retailer banayein?\nRetailer list + Distributor list dono me dikhega.\nSame password se Distributor panel login.")
+      : ((u.name || uid) + " ko sirf Distributor banayein?");
     if (!confirm(msg)) return;
     const mob = String(u.mobile || "").replace(/\D/g, "").slice(-10);
     if (mob.length < 10) return alert("Invalid mobile");
+    const pass = String(u.password != null ? u.password : mob);
     const did = "d_" + mob;
     const every = (allSettings && allSettings.distCommissionEvery) || 3;
     const give = (allSettings && allSettings.distCommissionGive) != null ? allSettings.distCommissionGive : 1;
     const existing = allDists[did];
-    if (existing && mode === "dual") {
-      await fbUpdate("distributors/" + did, {
-        password: u.password || existing.password || mob,
-        linkedUserId: uid,
-        name: u.name || existing.name || "",
-        status: "active"
-      });
-      await fbUpdate("users/" + uid, {
-        role: "dist_retailer",
-        status: u.status === "blocked" ? "blocked" : (u.status === "pending" ? "active" : (u.status || "active")),
-        distributorId: did,
-        password: u.password || existing.password || mob
-      });
-      toast("Dist+Retailer linked: " + did);
-      await loadAll(true);
-      return;
-    }
-    if (existing && mode === "dist_only") return alert("Is mobile ka distributor already hai");
-    await fbSet("distributors/" + did, {
-      name: u.name || "", mobile: mob, password: u.password || mob,
-      tokens: mode === "dual" ? 0 : (u.tokens || 0),
-      totalCommission: 0, status: "active",
-      createdAt: Date.now(),
-      tokenHistory: [],
-      commissionEvery: every, commissionGive: give,
+
+    const distPayload = {
+      name: u.name || "",
+      mobile: mob,
+      password: pass,
+      tokens: existing && existing.tokens != null ? existing.tokens : (mode === "dual" ? 0 : (u.tokens || 0)),
+      totalCommission: (existing && existing.totalCommission) || 0,
+      status: "active",
+      createdAt: (existing && existing.createdAt) || Date.now(),
+      tokenHistory: (existing && Array.isArray(existing.tokenHistory)) ? existing.tokenHistory : [],
+      commissionEvery: (existing && existing.commissionEvery) || every,
+      commissionGive: (existing && existing.commissionGive != null) ? existing.commissionGive : give,
       convertedFrom: uid,
       linkedUserId: uid
-    });
+    };
+    await fbSet("distributors/" + did, distPayload);
+
     if (mode === "dual") {
+      // Keep ACTIVE in retailer list
       await fbUpdate("users/" + uid, {
         role: "dist_retailer",
-        status: (u.status === "pending" || u.status === "temp_approved") ? "active" : (u.status || "active"),
-        distributorId: did
+        status: (u.status === "blocked") ? "blocked" : "active",
+        distributorId: did,
+        password: pass,
+        mobile: mob
       });
-      toast("Dist+Retailer ready: same password se dono panel");
+      toast("Dist+Retailer: dono list me + same password login");
     } else {
-      await fbUpdate("users/" + uid, { status: "converted_distributor", role: "distributor", distributorId: null, tokens: 0 });
+      await fbUpdate("users/" + uid, {
+        status: "converted_distributor",
+        role: "distributor",
+        distributorId: null,
+        tokens: 0,
+        password: pass,
+        mobile: mob
+      });
       toast("Distributor only: " + did);
     }
     await loadAll(true);
@@ -868,6 +868,7 @@
           <button class="btn btn-sm" data-a="add" data-id="${esc(did)}">+Tok</button>
           <button class="btn btn-sm" data-a="sub" data-id="${esc(did)}">−Tok</button>
           <button class="btn btn-sm" data-a="comm" data-id="${esc(did)}">Comm</button>
+          <button class="btn btn-sm" data-a="map" data-id="${esc(did)}">+ Map Retailer</button>
           <button class="btn btn-sm" data-a="pass" data-id="${esc(did)}">Pass</button>
           <button class="btn btn-sm" data-a="toRet" data-id="${esc(did)}">→ Retailer</button>
           <button class="btn btn-sm btn-danger" data-a="block" data-id="${esc(did)}">${d.status === "blocked" ? "Unblock" : "Block"}</button>
@@ -896,531 +897,55 @@
         const h = Array.isArray(d.tokenHistory) ? d.tokenHistory.slice() : [];
         h.push({ type: "debit", amount: qty, reason: "Admin debit", timestamp: Date.now(), balanceAfter: tokens });
         await fbUpdate("distributors/" + id, { tokens, tokenHistory: h.slice(-50) });
+      } else if (b.dataset.a === "map") {
+        const choices = Object.entries(allUsers || {})
+          .filter(([, u]) => u && u.status !== "converted_distributor")
+          .map(([uid, u]) => ({
+            uid,
+            label: (u.name || "") + " | " + (u.mobile || "") + " | now: " + (u.distributorId ? distName(u.distributorId) : "unmapped")
+          }));
+        if (!choices.length) return alert("Koi retailer nahi");
+        const lines = choices.slice(0, 50).map((c, i) => (i + 1) + ". " + c.label).join("\n");
+        const pick = prompt("Retailer number select (map under this distributor):\n\n" + lines, "1");
+        const idx = parseInt(pick, 10) - 1;
+        if (isNaN(idx) || idx < 0 || idx >= choices.length) return;
+        await fbUpdate("users/" + choices[idx].uid, { distributorId: id });
+        toast("Retailer mapped under distributor");
+      } else if (b.dataset.a === "comm") {
+        const every = parseInt(prompt("Commission: every N retailer uses → credit tokens\nEvery N uses:", String(d.commissionEvery != null ? d.commissionEvery : ((allSettings && allSettings.distCommissionEvery) || 3))) || "", 10);
+        if (!every || every < 1) return;
+        const give = parseInt(prompt("Give tokens when rule matches:", String(d.commissionGive != null ? d.commissionGive : ((allSettings && allSettings.distCommissionGive) != null ? allSettings.distCommissionGive : 1))) || "0", 10);
+        if (isNaN(give) || give < 0) return;
+        await fbUpdate("distributors/" + id, { commissionEvery: every, commissionGive: give });
+        toast("Distributor commission saved: every " + every + " → " + give);
       } else if (b.dataset.a === "pass") {
         const np = prompt("New password:", d.password || "");
-        if (np == null || !np) return;
-        await fbUpdate("distributors/" + id, { password: np });
-        alert("Password updated");
+        if (np == null || String(np) === "") return;
+        await fbUpdate("distributors/" + id, { password: String(np), mobile: String(d.mobile || "").replace(/\D/g, "").slice(-10) });
+        const link = d.linkedUserId || ("u_" + String(d.mobile || "").replace(/\D/g, "").slice(-10));
+        try { await fbUpdate("users/" + link, { password: String(np) }); } catch (e) {}
+        toast("Password updated (dist + linked retailer)");
+      } else if (b.dataset.a === "toRet") {
+        if (!confirm("Is distributor ko Retailer-only bana dein? Distributor record soft-remove / user active.")) return;
+        const mob = String(d.mobile || "").replace(/\D/g, "").slice(-10);
+        const uid = d.linkedUserId || ("u_" + mob);
+        if (allUsers[uid]) {
+          await fbUpdate("users/" + uid, { status: "active", role: "retailer", password: d.password || (allUsers[uid].password || mob) });
+        } else {
+          await fbSet("users/" + uid, {
+            name: d.name || "", mobile: mob, password: d.password || mob, tokens: d.tokens || 0,
+            status: "active", role: "retailer", createdAt: Date.now(), approvedAt: Date.now(),
+            tokenHistory: [], totalUsed: 0, generatedFarmerIds: {}
+          });
+        }
+        await fbSet("distributors/" + id, null);
+        toast("Converted to retailer-only");
       } else if (b.dataset.a === "block") {
         await fbUpdate("distributors/" + id, { status: d.status === "blocked" ? "active" : "blocked" });
       }
       await loadAll(true);
     };
   }
-
-  if ($("btnAddDist")) $("btnAddDist").onclick = async () => {
-    const name = $("dName").value.trim();
-    const mobile = $("dMobile").value.replace(/\D/g, "").slice(0, 10);
-    const password = $("dPass").value;
-    if (!name || mobile.length < 10 || !password) return alert("Fill all");
-    const id = "d_" + mobile;
-    await fbSet("distributors/" + id, { name, mobile, password, tokens: 0, totalCommission: 0, status: "active", createdAt: Date.now(), tokenHistory: [], commissionEvery: (allSettings && allSettings.distCommissionEvery) || 3, commissionGive: (allSettings && allSettings.distCommissionGive) != null ? allSettings.distCommissionGive : 1 });
-    alert("Created");
-    await loadAll(true);
-  };
-
-  function renderLogs() {
-    const q = (($("logSearch") && $("logSearch").value) || "").toLowerCase();
-    const sort = ($("logSort") && $("logSort").value) || "new";
-    const logPs = parseInt(($("logPageSize") && $("logPageSize").value) || PAGE.log, 10) || PAGE.log;
-    PAGE.log = logPs;
-    let list = Object.entries(allLogs || {}).map(([k, v]) => ({ id: k, ...(v || {}), timestamp: Number((v && v.timestamp) || (v && v.createdAt) || 0) })).filter((x) => x.timestamp);
-    if (q) list = list.filter((x) => (x.userName || "").toLowerCase().includes(q) || String(x.userMobile || "").includes(q) || String(x.cscUserId || "").includes(q) || String(x.farmerId || "").includes(q));
-    list.sort((a, b) => sort === "old" ? (a.timestamp || 0) - (b.timestamp || 0) : (b.timestamp || 0) - (a.timestamp || 0));
-    const total = list.length;
-    renderPager("logPager", pageState.log, total, PAGE.log, (np) => { pageState.log = np; renderLogs(); });
-    const pages = Math.max(1, Math.ceil(total / PAGE.log));
-    pageState.log = Math.min(pageState.log, pages);
-    list = list.slice((pageState.log - 1) * PAGE.log, pageState.log * PAGE.log);
-    const tbody = $("logTable");
-    if (!tbody) return;
-    tbody.innerHTML = "";
-    list.forEach((x) => {
-      const place = [x.village, x.taluka, x.district, x.state, x.pincode || x.pin].filter(Boolean).join(", ");
-      const tr = document.createElement("tr");
-      tr.innerHTML = `<td class="muted">${fmtDate(x.timestamp)}</td>
-        <td>${esc(x.userName)} <span class="muted">${esc(x.userMobile)}</span></td>
-        <td>${esc(x.name)} <code>${esc(x.farmerId || "")}</code></td>
-        <td><code>${esc(x.cscUserId || "—")}</code></td>
-        <td class="muted">${esc(place)}</td><td>${x.tokensLeft ?? "—"}</td><td>${x.costCharged ?? "—"}</td>
-        <td><button class="btn btn-sm btn-danger" data-lid="${esc(x.id)}">Del</button></td>`;
-      tbody.appendChild(tr);
-    });
-    if (!list.length) tbody.innerHTML = '<tr><td colspan="8" class="muted">No logs</td></tr>';
-    tbody.onclick = async (e) => {
-      const b = e.target.closest("button[data-lid]");
-      if (!b || !confirm("Delete log?")) return;
-      await fbSet("usage_logs/" + b.dataset.lid, null);
-      await loadAll(true);
-    };
-  }
-  if ($("logSearch")) $("logSearch").oninput = () => { pageState.log = 1; renderLogs(); };
-  if ($("logSort")) $("logSort").onchange = () => { pageState.log = 1; renderLogs(); };
-  if ($("logPageSize")) $("logPageSize").onchange = () => { pageState.log = 1; renderLogs(); };
-  if ($("btnLogGenerate")) $("btnLogGenerate").onclick = () => loadLogsByDate();
-  try { initLogDates(); } catch (e) {}
-  if ($("btnClearLogs")) $("btnClearLogs").onclick = async () => {
-    if (!confirm("Delete ALL usage logs?")) return;
-    await fbSet("usage_logs", null);
-    await loadAll(true);
-  };
-
-  function renderPass() {
-    let list = Object.entries(allPass || {}).sort((a, b) => (b[1].createdAt || 0) - (a[1].createdAt || 0));
-    const total = list.length;
-    renderPager("passPager", pageState.pass, total, PAGE.pass, (np) => { pageState.pass = np; renderPass(); });
-    const pages = Math.max(1, Math.ceil(total / PAGE.pass));
-    pageState.pass = Math.min(pageState.pass, pages);
-    list = list.slice((pageState.pass - 1) * PAGE.pass, pageState.pass * PAGE.pass);
-    const tbody = $("passTable");
-    if (!tbody) return;
-    tbody.innerHTML = "";
-    list.forEach(([id, r]) => {
-      if (!r) return;
-      const name = r.userName || r.name || "—";
-      const mobile = r.userMobile || r.mobile || "";
-      const userId = r.userId || (mobile ? ("u_" + String(mobile).replace(/\D/g, "")) : "");
-      const hint = r.hint || r.newPasswordHint || "";
-      const st = r.status || "pending";
-      const savedPass = r.newPassword || "";
-      const tr = document.createElement("tr");
-      if (st === "pending") tr.style.background = "rgba(124,58,237,0.12)";
-      tr.innerHTML = `
-        <td>${fmtDate(r.createdAt)}</td>
-        <td><b>${esc(name)}</b><div class="muted" style="font-size:11px">${esc(userId)}</div></td>
-        <td>${esc(mobile)}</td>
-        <td class="muted">${esc(hint || "—")}</td>
-        <td>
-          <input type="text" data-pass-input="${esc(id)}" value="${esc(savedPass)}"
-            placeholder="New password" style="width:110px;padding:4px 6px;border-radius:6px;border:1px solid #334155;background:#0f172a;color:#e2e8f0">
-        </td>
-        <td><span class="badge ${st === "pending" ? "err" : ""}">${esc(st)}</span></td>
-        <td style="white-space:nowrap">
-          <button class="btn btn-sm btn-primary" data-act="save" data-id="${esc(id)}" data-uid="${esc(userId)}">Save</button>
-          <button class="btn btn-sm" data-act="wa" data-id="${esc(id)}" data-mobile="${esc(mobile)}" data-name="${esc(name)}" style="background:#25D366;color:#fff">WhatsApp</button>
-          <button class="btn btn-sm btn-danger" data-act="del" data-id="${esc(id)}">Del</button>
-        </td>`;
-      tbody.appendChild(tr);
-    });
-    if (!list.length) tbody.innerHTML = '<tr><td colspan="7" class="muted">No password requests</td></tr>';
-    tbody.onclick = async (e) => {
-      const b = e.target.closest("button[data-act]");
-      if (!b) return;
-      const act = b.dataset.act;
-      const id = b.dataset.id;
-      const row = (allPass || {})[id] || {};
-      const mobile = b.dataset.mobile || row.userMobile || row.mobile || "";
-      const name = b.dataset.name || row.userName || row.name || "";
-      const userId = b.dataset.uid || row.userId || "";
-      if (act === "del") {
-        if (!confirm("Delete this password request?")) return;
-        await fbSet("password_requests/" + id, null);
-        await loadAll(true);
-        return;
-      }
-      if (act === "save") {
-        const inp = tbody.querySelector('input[data-pass-input="' + id + '"]');
-        const newPass = (inp && inp.value || "").trim();
-        if (!newPass || newPass.length < 4) {
-          alert("New password kam se kam 4 characters ka likhein");
-          return;
-        }
-        if (!userId) {
-          alert("User ID missing — request incomplete");
-          return;
-        }
-        const user = (allUsers || {})[userId];
-        if (!user) {
-          alert("Retailer user nahi mila: " + userId);
-          return;
-        }
-        await fbUpdate("users/" + userId, { password: newPass });
-        await fbUpdate("password_requests/" + id, {
-          status: "resolved",
-          newPassword: newPass,
-          resolvedAt: Date.now()
-        });
-        alert("Password save ho gaya: " + name + " / " + mobile);
-        await loadAll(true);
-        return;
-      }
-      if (act === "wa") {
-        const inp = tbody.querySelector('input[data-pass-input="' + id + '"]');
-        let newPass = (inp && inp.value || "").trim() || row.newPassword || "";
-        if (!newPass) {
-          newPass = prompt("WhatsApp pe bhejne ke liye naya password likhein:", row.hint || "");
-          if (!newPass) return;
-          if (inp) inp.value = newPass;
-        }
-        // Save if not yet resolved
-        if (userId && (allUsers || {})[userId]) {
-          await fbUpdate("users/" + userId, { password: newPass });
-          await fbUpdate("password_requests/" + id, {
-            status: "resolved",
-            newPassword: newPass,
-            resolvedAt: Date.now()
-          });
-        }
-        const mob = String(mobile).replace(/\D/g, "").slice(-10);
-        if (mob.length !== 10) {
-          alert("Valid mobile nahi hai");
-          return;
-        }
-        const msg = "Namaste " + (name || "") + " ji\n\nAapka Farmer ID Generator password update ho gaya hai.\n\nLogin Mobile: " + mob + "\nPassword: " + newPass + "\n\nDhanyavad!";
-        window.open("https://wa.me/91" + mob + "?text=" + encodeURIComponent(msg), "_blank");
-        await loadAll(true);
-      }
-    };
-  }
-
-  function renderWallet() {
-    const inc = incomeEntries().sort((a, b) => (b.ts || 0) - (a.ts || 0));
-    const earn = inc.reduce((s, x) => s + (x.amount > 0 ? x.amount : 0), 0);
-    const exp = totalExpense();
-    setText("wEarn", "₹" + earn);
-    setText("wExp", "₹" + exp);
-    setText("wNet", "₹" + (inc.reduce((s, x) => s + x.amount, 0) - exp));
-    // pager for earnings (20 / page)
-    const totalE = inc.length;
-    renderPager("walletPager", pageState.wallet, totalE, PAGE.wallet, (np) => { pageState.wallet = np; renderWallet(); });
-    const pages = Math.max(1, Math.ceil(totalE / PAGE.wallet));
-    pageState.wallet = Math.min(pageState.wallet, pages);
-    const slice = inc.slice((pageState.wallet - 1) * PAGE.wallet, pageState.wallet * PAGE.wallet);
-    const et = $("earnTable");
-    if (et) {
-      et.innerHTML = "";
-      slice.forEach((x) => {
-        const tr = document.createElement("tr");
-        tr.innerHTML = `<td>${fmtDate(x.ts)}</td><td>${esc(x.type)}</td><td style="color:${x.amount < 0 ? "#fca5a5" : "#6ee7b7"}">₹${x.amount}</td><td class="muted">${esc(x.note || "")}</td>`;
-        et.appendChild(tr);
-      });
-      if (!slice.length) et.innerHTML = '<tr><td colspan="4" class="muted">No transactions</td></tr>';
-    }
-    const xt = $("expHistTable");
-    if (xt) {
-      xt.innerHTML = "";
-      Object.entries(allExpenses || {}).sort((a, b) => String(b[1].date || "").localeCompare(String(a[1].date || ""))).forEach(([id, x]) => {
-        const tr = document.createElement("tr");
-        tr.innerHTML = `<td>${esc(x.date)}</td><td>${esc(x.title)}</td><td>₹${x.amount}</td>
-          <td><button class="btn btn-sm btn-danger" data-eid="${esc(id)}">Del</button></td>`;
-        xt.appendChild(tr);
-      });
-      xt.onclick = async (e) => {
-        const b = e.target.closest("button[data-eid]");
-        if (!b || !confirm("Delete?")) return;
-        await fbSet("portal_expenses/" + b.dataset.eid, null);
-        await loadAll(true);
-      };
-    }
-  }
-
-  function fillDistSelects() {
-    const opts = '<option value="">—</option>' + Object.entries(allDists || {}).map(([id, d]) => `<option value="${esc(id)}">${esc(d.name)} (${esc(d.mobile)})</option>`).join("");
-    if ($("arDist")) $("arDist").innerHTML = opts;
-    if ($("mapDist")) $("mapDist").innerHTML = opts;
-  }
-  if ($("btnAddRet")) $("btnAddRet").onclick = async () => {
-    const name = $("arName").value.trim();
-    const mobile = $("arMobile").value.replace(/\D/g, "").slice(0, 10);
-    if (!name || mobile.length < 10) return alert("Name + mobile");
-    const uid = "u_" + mobile;
-    const rate = $("arRate").value.trim();
-    await fbSet("users/" + uid, {
-      name, mobile, password: $("arPass").value || "123456", address: $("arAddr").value.trim(),
-      tokens: parseInt($("arTokens").value, 10) || 0, status: "active", createdAt: Date.now(), approvedAt: Date.now(),
-      distributorId: $("arDist").value || null, tokenCost: rate === "" ? null : parseInt(rate, 10),
-      tokenHistory: [], generatedFarmerIds: {}, totalUsed: 0
-    });
-    alert("Created"); await loadAll(true);
-  };
-  if ($("btnMap")) $("btnMap").onclick = async () => {
-    const uid = "u_" + $("mapRetMobile").value.replace(/\D/g, "").slice(0, 10);
-    if (!allUsers[uid]) return alert("Not found");
-    await fbUpdate("users/" + uid, { distributorId: $("mapDist").value || null });
-    alert("Mapped"); await loadAll(true);
-  };
-
-  function fillSettings() {
-    const s = settings || {};
-    const setv = (id, v) => { if ($(id)) $(id).value = v; };
-    setv("setAutoPay", s.autoApproveEnabled ? "1" : "0");
-    setv("setAutoRet", s.autoTempApproveRetailer ? "1" : "0");
-    setv("setFreeTempTok", s.freeTokensOnTempApprove != null ? s.freeTokensOnTempApprove : 1);
-    setv("setTokenCost", s.tokenCost != null ? s.tokenCost : 1);
-    setv("setFreeGen", s.freeGenerateEnabled ? "1" : "0");
-    setv("setInactiveDays", s.inactiveDays || 7);
-    setv("setSound", s.pendingSoundEnabled === false ? "0" : "1");
-    setv("setDistEvery", s.distCommissionEvery != null ? s.distCommissionEvery : 3);
-    setv("setDistGive", s.distCommissionGive != null ? s.distCommissionGive : 1);
-    setv("setWa", s.whatsappNumber || "");
-    setv("setWaGroup", s.waGroupLink || "");
-    setv("setVideo", s.videoGuideLink || "");
-    setv("setBuyMsg", s.buyMessage || "");
-    setv("setApproveMsg", s.approveMessage || `Namaste {name} ji\nAapka Farmer ID Generator account ready hai\nLogin Mobile: {mobile}\nPassword: {password}\nTokens: {tokens}\nInstall Guide Group:\n{group}\nUsage Guide Video:\n{video}\n\nDhanyavad!`);
-    setv("setUpi", s.upiLink || "");
-    setv("setMinTokenQty", s.minTokenQty != null ? s.minTokenQty : 1);
-    setv("rate1", s.rate1to5 != null ? s.rate1to5 : 20);
-    setv("rate2", s.rate6to10 != null ? s.rate6to10 : 15);
-    setv("rate3", s.rate11plus != null ? s.rate11plus : 10);
-    setv("rzpEn", s.razorpayEnabled ? "1" : "0");
-    setv("rzpKey", s.razorpayKeyId || "");
-    setv("setManualPay", s.manualPaymentEnabled === false ? "0" : "1");
-    setv("setMoreEn", s.moreServiceEnabled ? "1" : "0");
-    setv("setMoreUrl", s.moreServiceUrl || "");
-  }
-  if ($("btnSaveAuto")) $("btnSaveAuto").onclick = async () => {
-    await fbUpdate("settings", { autoApproveEnabled: $("setAutoPay").value === "1", autoTempApproveRetailer: $("setAutoRet").value === "1", freeTokensOnTempApprove: parseInt(($("setFreeTempTok") && $("setFreeTempTok").value) || "1", 10) || 0, tokenCost: parseInt($("setTokenCost").value, 10) || 0, freeGenerateEnabled: $("setFreeGen").value === "1", inactiveDays: parseInt($("setInactiveDays").value, 10) || 7, pendingSoundEnabled: $("setSound") ? $("setSound").value === "1" : true });
-    alert("Saved"); await loadAll(true);
-  };
-  if ($("btnSaveDistComm")) $("btnSaveDistComm").onclick = async () => {
-    await fbUpdate("settings", { distCommissionEvery: parseInt($("setDistEvery").value, 10) || 3, distCommissionGive: parseInt($("setDistGive").value, 10) || 0 });
-    alert("Saved"); await loadAll(true);
-  };
-  if ($("btnSaveSupport")) $("btnSaveSupport").onclick = async () => {
-    await fbUpdate("settings", { whatsappNumber: $("setWa").value.trim(), waGroupLink: $("setWaGroup").value.trim(), videoGuideLink: $("setVideo").value.trim(), buyMessage: $("setBuyMsg").value.trim(), approveMessage: $("setApproveMsg").value.trim(), upiLink: $("setUpi").value.trim() });
-    alert("Saved"); await loadAll(true);
-  };
-  if ($("btnSaveRates")) $("btnSaveRates").onclick = async () => {
-    const minQ = Math.max(1, parseInt(($("setMinTokenQty") && $("setMinTokenQty").value) || 1, 10) || 1);
-      await fbUpdate("settings", { minTokenQty: minQ, rate1to5: parseFloat($("rate1").value) || 20, rate6to10: parseFloat($("rate2").value) || 15, rate11plus: parseFloat($("rate3").value) || 10, razorpayEnabled: $("rzpEn").value === "1", razorpayKeyId: $("rzpKey").value.trim(), manualPaymentEnabled: $("setManualPay") ? $("setManualPay").value === "1" : true, moreServiceEnabled: $("setMoreEn").value === "1", moreServiceUrl: $("setMoreUrl").value.trim() });
-    alert("Saved"); await loadAll(true);
-  };
-
-  // Delete DB / Migrate
-  if ($("btnDeleteDB")) $("btnDeleteDB").onclick = async () => {
-    if (($("delConfirm").value || "").trim() !== "DELETE") return alert("Type DELETE");
-    if (!confirm("PERMANENT delete all data?")) return;
-    const paths = ["users", "token_requests", "distributors", "usage_logs", "password_requests", "settings", "portal_expenses", "admin_income", "admins", "services", "service_requests", "service_categories"];
-    for (const p of paths) { try { await fbSet(p, null); } catch (e) { console.warn(p, e); } }
-    alert("Deleted");
-    await loadAll(true);
-  };
-  if ($("btnMigrate")) $("btnMigrate").onclick = async () => {
-    const url = ($("migUrl").value || "").replace(/\/$/, "");
-    if (!url.startsWith("https://")) return alert("Valid target URL");
-    if (!confirm("Copy current DB to target?")) return;
-    const paths = ["users", "token_requests", "distributors", "usage_logs", "password_requests", "settings", "portal_expenses", "admin_income", "admins"];
-    for (const p of paths) {
-      const data = await safeGet(p);
-      if (data == null) continue;
-      const res = await fetch(url + "/" + p + ".json", { method: "PUT", headers: { "Content-Type": "application/json" }, body: JSON.stringify(data) });
-      if (!res.ok) console.warn("migrate fail", p, res.status);
-    }
-    alert("Migrate attempt done. Target rules must allow write.");
-  };
-
-  if ($("btnAddExp")) $("btnAddExp").onclick = async () => {
-    const title = $("expTitle").value.trim();
-    const amount = parseFloat($("expAmount").value) || 0;
-    let date = $("expDate").value || new Date().toISOString().slice(0, 10);
-    if (!title || !amount) return alert("Title + amount");
-    await fbSet("portal_expenses/exp_" + Date.now(), { title, amount, date, createdAt: Date.now() });
-    $("expTitle").value = ""; $("expAmount").value = "";
-    await loadAll(true);
-  };
-
-  function exportCsv(name, rows) {
-    try {
-      const bom = "\uFEFF"; // Excel UTF-8
-      const blob = new Blob([bom + rows], { type: "text/csv;charset=utf-8" });
-      const url = URL.createObjectURL(blob);
-      const a = document.createElement("a");
-      a.href = url;
-      a.download = name;
-      a.style.display = "none";
-      document.body.appendChild(a);
-      a.click();
-      setTimeout(() => { try { document.body.removeChild(a); URL.revokeObjectURL(url); } catch (e) {} }, 500);
-    } catch (e) {
-      alert("Download fail: " + (e.message || e));
-    }
-  }
-  function downloadUsersCsv() {
-    let u = "id,name,mobile,password,tokens,status,address,totalUsed\n";
-    Object.entries(allUsers || {}).forEach(([id, x]) => {
-      if (!x) return;
-      u += [id, x.name, x.mobile, x.password, x.tokens, x.status, x.address, x.totalUsed].map((v) => '"' + String(v ?? "").replace(/"/g, "'") + '"').join(",") + "\n";
-    });
-    exportCsv("users.csv", u);
-  }
-  function downloadLogsCsv() {
-    let l = "time,retailer,retailerMobile,farmerName,farmerId,cscId,village,taluka,district,state,pincode,mobile,tokensLeft,costCharged,portalUrl,userId,authUid,logId\n";
-    Object.entries(allLogs || {}).forEach(([id, x]) => {
-      if (!x || !x.timestamp) return;
-      l += [new Date(x.timestamp).toISOString(), x.userName, x.userMobile, x.name, x.farmerId, x.cscUserId, x.village, x.taluka, x.district, x.state, x.pincode || x.pin, x.mobile, x.tokensLeft, x.costCharged, x.portalUrl, x.userId, x.authUid, id]
-        .map((v) => '"' + String(v == null ? "" : v).replace(/"/g, '""') + '"').join(",") + "\n";
-    });
-    exportCsv("logs-full.csv", l);
-  }
-  if ($("btnExportRet")) $("btnExportRet").onclick = downloadUsersCsv;
-  if ($("btnExportLogs")) $("btnExportLogs").onclick = downloadLogsCsv;
-  if ($("btnExportUsers2")) $("btnExportUsers2").onclick = downloadUsersCsv;
-  if ($("btnBackup")) $("btnBackup").onclick = async () => {
-    const data = { _exportedAt: Date.now() };
-    for (const p of ["users", "token_requests", "distributors", "usage_logs", "password_requests", "settings", "portal_expenses", "admin_income"]) data[p] = await safeGet(p);
-    const a = document.createElement("a");
-    a.href = URL.createObjectURL(new Blob([JSON.stringify(data, null, 2)], { type: "application/json" }));
-    a.download = "farmer-id-backup.json";
-    a.click();
-  };
-  if ($("btnExportAll")) $("btnExportAll").onclick = () => { downloadUsersCsv(); downloadLogsCsv(); };
-  if ($("btnRestore")) $("btnRestore").onclick = async () => {
-    const f = $("restoreFile").files[0];
-    if (!f) return alert("JSON file choose karein");
-    if (!confirm("RESTORE will OVERWRITE selected nodes. Continue?")) return;
-    let data;
-    try { data = JSON.parse(await f.text()); } catch (e) { return alert("Invalid JSON"); }
-    if (!auth.currentUser) return alert("Admin login required");
-    const keys = Object.keys(data).filter((k) => !k.startsWith("_") && data[k] !== undefined);
-    let ok = 0, fail = 0;
-    for (const k of keys) {
-      try {
-        // force overwrite: remove then set
-        await db.ref(k).set(null);
-        await db.ref(k).set(data[k]);
-        ok++;
-      } catch (e) {
-        console.warn("restore fail", k, e);
-        fail++;
-      }
-    }
-    alert("Restore done. OK: " + ok + " · Fail: " + fail + (fail ? " (Rules/Auth check)" : ""));
-    await loadAll(true);
-  };
-
-  function showStatement(id, u) {
-    const h = Array.isArray(u.tokenHistory) ? u.tokenHistory.slice() : [];
-    h.sort((a, b) => (a.timestamp || 0) - (b.timestamp || 0));
-    $("stmtBody").innerHTML = `<p><b>${esc(u.name)}</b> · ${esc(u.mobile)} · Tokens: ${u.tokens || 0}</p>
-      <table style="width:100%"><thead><tr><th>Date</th><th>Type</th><th>Qty</th><th>Note</th></tr></thead>
-      <tbody>${h.map((x) => `<tr><td>${fmtDate(x.timestamp)}</td><td>${esc(x.type)}</td><td>${x.amount}</td><td>${esc(x.reason || "")}</td></tr>`).join("") || "<tr><td colspan=4>Empty</td></tr>"}</tbody></table>`;
-    $("modalStmt").classList.remove("hidden");
-  }
-  if ($("btnCloseStmt")) $("btnCloseStmt").onclick = () => $("modalStmt").classList.add("hidden");
-  if ($("btnPrintStmt")) $("btnPrintStmt").onclick = () => { const w = window.open("", "_blank"); w.document.write($("stmtBody").innerHTML); w.print(); };
-  if ($("btnCloseEdit")) $("btnCloseEdit").onclick = () => $("modalEdit").classList.add("hidden");
-  if ($("btnSaveEdit")) $("btnSaveEdit").onclick = async () => {
-    const id = $("edId").value;
-    const rate = $("edRate").value.trim();
-    await fbUpdate("users/" + id, {
-      name: $("edName").value.trim(), mobile: $("edMobile").value.trim(), password: $("edPass").value,
-      address: $("edAddr").value.trim(), tokenCost: rate === "" ? null : parseInt(rate, 10),
-      distributorId: $("edDist").value.trim() || null, status: $("edStatus").value, walletRefillDisabled: $("edRefillOff").checked,
-        role: ($("edRole") && $("edRole").value) || "retailer"
-    });
-    $("modalEdit").classList.add("hidden");
-    await loadAll(true);
-  };
-  if ($("btnCloseTokEdit")) $("btnCloseTokEdit").onclick = () => $("modalTokEdit").classList.add("hidden");
-  if ($("btnSaveTokEdit")) $("btnSaveTokEdit").onclick = async () => {
-    const id = $("teId").value;
-    await fbUpdate("token_requests/" + id, {
-      amount: parseInt($("teQty").value, 10) || 0,
-      totalAmount: parseFloat($("teAmt").value) || 0,
-      utr: $("teUtr").value.trim(),
-      status: $("teStatus").value
-    });
-    $("modalTokEdit").classList.add("hidden");
-    await loadAll(true);
-  };
-
-  document.addEventListener("click", (e) => {
-    const btn = e.target.closest("[data-dd]");
-    if (btn) {
-      e.stopPropagation();
-      const dd = btn.closest(".dd");
-      document.querySelectorAll(".dd.open").forEach((x) => { if (x !== dd) x.classList.remove("open"); });
-      if (dd) dd.classList.toggle("open");
-      return;
-    }
-    if (!e.target.closest(".dd")) document.querySelectorAll(".dd.open").forEach((x) => x.classList.remove("open"));
-  });
-
-
-  function selectedRetailerIds() {
-    return Array.from(document.querySelectorAll(".ret-cb:checked")).map((c) => c.dataset.id).filter(Boolean);
-  }
-  function updateBulkCount() {
-    const n = selectedRetailerIds().length;
-    if ($("bulkCount")) $("bulkCount").textContent = n ? n + " selected" : "";
-  }
-  document.addEventListener("change", (e) => {
-    if (e.target && (e.target.id === "retSelectAll" || e.target.classList.contains("ret-cb"))) {
-      if (e.target.id === "retSelectAll") {
-        document.querySelectorAll(".ret-cb").forEach((c) => { c.checked = e.target.checked; });
-      }
-      updateBulkCount();
-    }
-  });
-  async function bulkUpdate(patch, label) {
-    const ids = selectedRetailerIds();
-    if (!ids.length) return alert("Pehle retailers select karein");
-    if (!confirm(label + " — " + ids.length + " retailers?")) return;
-    for (const id of ids) {
-      try { await fbUpdate("users/" + id, patch); } catch (e) { console.warn(id, e); }
-    }
-    alert("Done: " + ids.length);
-    await loadAll(true);
-  }
-  if ($("btnBulkAutoOn")) $("btnBulkAutoOn").onclick = () => bulkUpdate({ autoApprovePayments: true }, "Auto Pay ON");
-  if ($("btnBulkAutoOff")) $("btnBulkAutoOff").onclick = () => bulkUpdate({ autoApprovePayments: false }, "Auto Pay OFF");
-  if ($("btnBulkRefillOn")) $("btnBulkRefillOn").onclick = () => bulkUpdate({ walletRefillDisabled: false }, "Refill ON");
-  if ($("btnBulkRefillOff")) $("btnBulkRefillOff").onclick = () => bulkUpdate({ walletRefillDisabled: true }, "Refill OFF");
-  if ($("btnBulkBlock")) $("btnBulkBlock").onclick = () => bulkUpdate({ status: "blocked" }, "Block");
-  if ($("btnBulkUnblock")) $("btnBulkUnblock").onclick = () => bulkUpdate({ status: "active" }, "Unblock");
-  if ($("btnBulkFinal")) $("btnBulkFinal").onclick = async () => {
-    const ids = selectedRetailerIds();
-    if (!ids.length) return alert("Pehle retailers select karein");
-    if (!confirm("Final Approve " + ids.length + " selected?")) return;
-    for (const id of ids) {
-      const u = allUsers[id];
-      if (!u) continue;
-      if (u.status !== "temp_approved" && u.status !== "pending") continue;
-      try {
-        await fbUpdate("users/" + id, {
-          status: "active",
-          approvedAt: Date.now(),
-          finalApprovedAt: Date.now(),
-          awaitingFinalApprove: false
-        });
-      } catch (e) { console.warn(id, e); }
-    }
-    alert("Final approve done");
-    await loadAll(true);
-  };
-
-  try {
-    initFirebase();
-    auth.onAuthStateChanged(async (user) => {
-      if (user) {
-        show($("loginPage"), false);
-        show($("app"), true);
-        setText("adminEmail", (user.email || "") + " · UID: " + (user.uid || ""));
-        // Remind if not admin in rules
-        try {
-          const adm = await safeGet("adminUids/" + user.uid);
-          if (adm !== true) {
-            console.warn("Add adminUids/" + user.uid + " = true in Firebase Database for full admin access");
-            setText("dbStatus", "Set adminUids/" + user.uid + " = true");
-            const st = $("dbStatus"); if (st) st.className = "badge err";
-          }
-        } catch (e) {}
-        await loadAll(true);
-        try { initLogDates(); } catch (e) {}
-        // No auto-refresh — only Refresh button / page reload (saves RTDB downloads)
-        if (window._adminPoll) { clearInterval(window._adminPoll); window._adminPoll = null; }
-      } else {
-        show($("app"), false);
-        show($("loginPage"), true);
-      }
-    });
-  } catch (e) {
-    const err = $("loginError");
-    if (err) { err.textContent = e.message || String(e); show(err, true); }
-  }
-})();
-
-
 
   // --- Bulk delete selected retailers ---
   if ($("btnBulkDelete")) $("btnBulkDelete").onclick = async () => {
@@ -1487,3 +1012,4 @@
 
   // freeTokensOnTempApprove in settings save/load if fields exist
   // (settings render elsewhere — patch settings object default)
+})();

@@ -159,13 +159,63 @@ th{color:var(--muted);font-weight:600}
     try{
       init();
       const mobile=($("loginMobile").value||"").replace(/\D/g,"").slice(-10);
-      const password=$("loginPass").value||"";
-      if(mobile.length<10) return showErr("Valid mobile");
-      const snap=await db.ref("distributors").orderByChild("mobile").equalTo(mobile).once("value");
-      const val=snap.val()||{};
-      const entry=Object.entries(val).find(([,d])=>d && String(d.password)===String(password));
-      if(!entry) return showErr("Invalid login");
-      const [id,d]=entry;
+      const password=String($("loginPass").value||"");
+      if(mobile.length<10) return showErr("Valid 10-digit mobile");
+      if(!password) return showErr("Password zaroori hai");
+
+      let id=null, d=null;
+
+      // 1) Direct key d_XXXXXXXXXX
+      const directId="d_"+mobile;
+      try {
+        const direct=await get("distributors/"+directId);
+        if(direct && String(direct.password)===password){ id=directId; d=direct; }
+      } catch(e){}
+
+      // 2) Scan all distributors (no index needed)
+      if(!d){
+        const all=(await get("distributors"))||{};
+        for(const [k,v] of Object.entries(all)){
+          if(!v) continue;
+          const m=String(v.mobile||"").replace(/\D/g,"").slice(-10);
+          if(m===mobile && String(v.password)===password){ id=k; d=v; break; }
+        }
+      }
+
+      // 3) orderByChild fallback
+      if(!d){
+        try{
+          const snap=await db.ref("distributors").orderByChild("mobile").equalTo(mobile).once("value");
+          const val=snap.val()||{};
+          const entry=Object.entries(val).find(([,x])=>x && String(x.password)===password);
+          if(entry){ id=entry[0]; d=entry[1]; }
+        }catch(e){}
+      }
+
+      // 4) Linked retailer password (Dist+Retailer) — auto-heal distributor password
+      if(!d){
+        const uid="u_"+mobile;
+        const u=await get("users/"+uid);
+        if(u && String(u.password)===password && (u.role==="dist_retailer"||u.role==="both"||u.distributorId)){
+          const did=u.distributorId || ("d_"+mobile);
+          let distRec=await get("distributors/"+did);
+          if(!distRec){
+            distRec={
+              name:u.name||"", mobile:mobile, password:password,
+              tokens:0, totalCommission:0, status:"active",
+              createdAt:Date.now(), tokenHistory:[], linkedUserId:uid,
+              commissionEvery:3, commissionGive:1
+            };
+            await set("distributors/"+did, distRec);
+          } else {
+            await update("distributors/"+did, { password:password, mobile:mobile, linkedUserId:uid, status: distRec.status==="blocked"?distRec.status:"active" });
+            distRec=await get("distributors/"+did);
+          }
+          id=did; d=distRec;
+        }
+      }
+
+      if(!d||!id) return showErr("Invalid ID / Password. Dist+Retailer role admin se set karein.");
       if(d.status==="blocked") return showErr("Account blocked");
       distId=id; dist=d;
       sessionStorage.setItem("distId", id);
