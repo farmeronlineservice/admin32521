@@ -55,6 +55,7 @@ th{color:var(--muted);font-weight:600}
     <button data-p="earn">Earnings</button>
     <button data-p="hist">Wallet History</button>
     <button data-p="rhist">Retailer History</button>
+    <button data-p="report">Full Report</button>
   </div>
   <div id="p-retailers" class="panel active">
     <div class="card">
@@ -117,6 +118,26 @@ th{color:var(--muted);font-weight:600}
       <h3>Retailer Wallet History</h3>
       <label>Retailer</label><select id="rhRet"><option value="">Select</option></select>
       <pre id="rhOut" style="white-space:pre-wrap;font-size:12px;max-height:420px;overflow:auto;margin-top:10px"></pre>
+    </div>
+  </div>
+  <div id="p-report" class="panel">
+    <div class="card">
+      <h3>Full Report — Khud ka use + Commission</h3>
+      <p class="muted">Same password se aap Extension (retailer) aur ye Distributor panel dono use kar sakte ho (Dist+Retailer role).</p>
+      <div class="stat-grid" style="margin:12px 0">
+        <div class="stat"><b id="rpSelfUsed">0</b><span>Aapka khud ka card use (logs)</span></div>
+        <div class="stat"><b id="rpTeamUsed">0</b><span>Team retailers total use</span></div>
+        <div class="stat"><b id="rpComm">0</b><span>Total commission tokens</span></div>
+      </div>
+      <h4>Commission / use by retailer</h4>
+      <div class="table-wrap">
+        <table>
+          <thead><tr><th>Retailer</th><th>Mobile</th><th>Uses (logs)</th><th>Self?</th></tr></thead>
+          <tbody id="rpTable"></tbody>
+        </table>
+      </div>
+      <h4 style="margin-top:14px">Commission credit history</h4>
+      <pre id="rpCommHist" style="white-space:pre-wrap;font-size:12px;max-height:240px;overflow:auto"></pre>
     </div>
   </div>
 </div>
@@ -234,6 +255,49 @@ th{color:var(--muted);font-weight:600}
       }
     };
   }
+  async function renderReport(){
+    try{
+      const logs=(await get("usage_logs"))||{};
+      const team=myRetailers();
+      const teamIds=new Set(team.map(([id])=>id));
+      const linked=dist.linkedUserId || ("u_"+String(dist.mobile||"").replace(/\D/g,"").slice(-10));
+      teamIds.add(linked);
+      let selfUsed=0, teamUsed=0;
+      const byUser={};
+      Object.values(logs).forEach(L=>{
+        if(!L||!L.userId) return;
+        if(!teamIds.has(L.userId) && L.userId!==linked) return;
+        byUser[L.userId]=(byUser[L.userId]||0)+1;
+        if(L.userId===linked) selfUsed++;
+        else teamUsed++;
+      });
+      if($("rpSelfUsed")) $("rpSelfUsed").textContent=String(selfUsed);
+      if($("rpTeamUsed")) $("rpTeamUsed").textContent=String(teamUsed);
+      if($("rpComm")) $("rpComm").textContent=String(dist.totalCommission||0);
+      const tbody=$("rpTable"); if(tbody){
+        tbody.innerHTML="";
+        // include self row
+        const selfU=allUsers[linked];
+        const rows=[];
+        if(selfU||selfUsed){
+          rows.push([linked, selfU||{name:dist.name,mobile:dist.mobile}, byUser[linked]||selfUsed, true]);
+        }
+        team.forEach(([id,u])=>{ if(id===linked) return; rows.push([id,u,byUser[id]||0,false]); });
+        rows.sort((a,b)=>b[2]-a[2]);
+        rows.forEach(([id,u,uses,isSelf])=>{
+          const tr=document.createElement("tr");
+          tr.innerHTML="<td>"+esc(u.name||id)+"</td><td>"+esc(u.mobile||"")+"</td><td><b>"+uses+"</b></td><td>"+(isSelf?"YES (aap)":"")+"</td>";
+          tbody.appendChild(tr);
+        });
+        if(!rows.length) tbody.innerHTML='<tr><td colspan="4" class="muted">No usage yet</td></tr>';
+      }
+      const h=Array.isArray(dist.tokenHistory)?dist.tokenHistory:[];
+      if($("rpCommHist")) $("rpCommHist").textContent=h.slice().reverse().filter(x=>x&&/commission/i.test(x.reason||"")).map(x=>{
+        const t=x.timestamp?new Date(x.timestamp).toLocaleString():"";
+        return t+" | +"+x.amount+" | "+(x.reason||"")+" | bal "+(x.balanceAfter!=null?x.balanceAfter:"");
+      }).join("\n")||"No commission credits yet";
+    }catch(e){ console.error(e); }
+  }
   function renderEarn(){
     const h=Array.isArray(dist.tokenHistory)?dist.tokenHistory:[];
     const tbody=$("earnTable"); if(!tbody) return;
@@ -263,7 +327,7 @@ th{color:var(--muted);font-weight:600}
     $("stComm").textContent=String(dist.totalCommission||0);
     $("stRet").textContent=String(myRetailers().length);
     $("stRule").textContent=every+"→"+give;
-    renderRetailers(); fillRetSelects(); renderEarn();
+    renderRetailers(); fillRetSelects(); renderEarn(); renderReport();
     const h=Array.isArray(dist.tokenHistory)?dist.tokenHistory:[];
     $("hist").textContent=h.slice().reverse().map(x=>{
       const t=x.timestamp?new Date(x.timestamp).toLocaleString():"";

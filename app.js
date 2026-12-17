@@ -437,6 +437,7 @@
   }
   function roleLabel(u) {
     if (!u) return "retailer";
+    if (u.role === "dist_retailer" || u.role === "both") return "dist_retailer";
     if (u.status === "converted_distributor" || u.role === "distributor") return "distributor";
     return u.role || "retailer";
   }
@@ -466,8 +467,9 @@
     PAGE.ret = retPs;
     let list = Object.entries(allUsers || {}).filter(([, u]) => u);
     if (st) list = list.filter(([, u]) => u.status === st);
-    if (roleF === "retailer") list = list.filter(([, u]) => (u.role || "retailer") !== "distributor" && u.status !== "converted_distributor");
+    if (roleF === "retailer") list = list.filter(([, u]) => (u.role || "retailer") === "retailer" && u.status !== "converted_distributor");
     if (roleF === "distributor") list = list.filter(([, u]) => u.role === "distributor" || u.status === "converted_distributor");
+    if (roleF === "dist_retailer") list = list.filter(([, u]) => u.role === "dist_retailer" || u.role === "both");
     if (tokF === "zero") list = list.filter(([, u]) => !(u.tokens > 0));
     if (tokF === "never") list = list.filter(([, u]) => !(u.totalUsed > 0));
     if (tokF === "has") list = list.filter(([, u]) => (u.tokens || 0) > 0);
@@ -738,22 +740,24 @@
         const u = allUsers[uid];
         if (!u) return;
         const cur = roleLabel(u);
-        const nr = prompt("Role set karein:\n- retailer\n- distributor\n\nCurrent: " + cur, cur);
+        const nr = prompt("Role set karein:\n- retailer\n- dist_retailer  (Dist+Retailer, same password)\n- distributor  (sirf dist)\n\nCurrent: " + cur, cur === "dist_retailer" ? "dist_retailer" : cur);
         if (!nr) return;
-        const role = String(nr).trim().toLowerCase();
-        if (role === "distributor") {
-          await convertRetailerToDistributor(uid);
+        const role = String(nr).trim().toLowerCase().replace(/\s+/g, "_");
+        if (role === "dist_retailer" || role === "both" || role === "dist+retailer") {
+          await convertRetailerToDistributor(uid, "dual");
+        } else if (role === "distributor" || role === "dist_only") {
+          await convertRetailerToDistributor(uid, "dist_only");
         } else if (role === "retailer") {
-          await fbUpdate("users/" + uid, { role: "retailer", status: u.status === "converted_distributor" ? "active" : (u.status || "active") });
+          await fbUpdate("users/" + uid, { role: "retailer", status: u.status === "converted_distributor" ? "active" : (u.status || "active"), distributorId: u.distributorId || null });
           toast("Role set: retailer");
           await loadAll(true);
         } else {
-          alert("Sirf retailer ya distributor");
+          alert("retailer / dist_retailer / distributor");
         }
         return;
       }
       if (b.dataset.a === "makeDist") {
-        await convertRetailerToDistributor(b.dataset.id || b.dataset.uid);
+        await convertRetailerToDistributor(b.dataset.id || b.dataset.uid, "dual");
         return;
       }
       if (b.dataset.a === "edit") {
@@ -789,26 +793,60 @@
   };
 
 
-  async function convertRetailerToDistributor(uid) {
+  async function convertRetailerToDistributor(uid, mode) {
+    // mode: "dual" (Dist+Retailer, default) | "dist_only"
     const u = allUsers[uid];
     if (!u) return alert("Retailer not found");
-    if (!confirm((u.name || uid) + " ko Distributor banaein?\nPurana retailer login band / convert ho sakta hai.")) return;
+    mode = mode || "dual";
+    const msg = mode === "dual"
+      ? ((u.name || uid) + " ko Dist+Retailer banayein?\nSame password se Extension + Distributor panel dono chalenge. Commission bhi milega.")
+      : ((u.name || uid) + " ko sirf Distributor banayein?\nRetailer login band ho sakta hai.");
+    if (!confirm(msg)) return;
     const mob = String(u.mobile || "").replace(/\D/g, "").slice(-10);
     if (mob.length < 10) return alert("Invalid mobile");
     const did = "d_" + mob;
-    if (allDists[did]) return alert("Is mobile ka distributor already hai");
     const every = (allSettings && allSettings.distCommissionEvery) || 3;
     const give = (allSettings && allSettings.distCommissionGive) != null ? allSettings.distCommissionGive : 1;
+    const existing = allDists[did];
+    if (existing && mode === "dual") {
+      await fbUpdate("distributors/" + did, {
+        password: u.password || existing.password || mob,
+        linkedUserId: uid,
+        name: u.name || existing.name || "",
+        status: "active"
+      });
+      await fbUpdate("users/" + uid, {
+        role: "dist_retailer",
+        status: u.status === "blocked" ? "blocked" : (u.status === "pending" ? "active" : (u.status || "active")),
+        distributorId: did,
+        password: u.password || existing.password || mob
+      });
+      toast("Dist+Retailer linked: " + did);
+      await loadAll(true);
+      return;
+    }
+    if (existing && mode === "dist_only") return alert("Is mobile ka distributor already hai");
     await fbSet("distributors/" + did, {
       name: u.name || "", mobile: mob, password: u.password || mob,
-      tokens: u.tokens || 0, totalCommission: 0, status: "active",
-      createdAt: Date.now(), tokenHistory: Array.isArray(u.tokenHistory) ? u.tokenHistory.slice(-20) : [],
+      tokens: mode === "dual" ? 0 : (u.tokens || 0),
+      totalCommission: 0, status: "active",
+      createdAt: Date.now(),
+      tokenHistory: [],
       commissionEvery: every, commissionGive: give,
-      convertedFrom: uid
+      convertedFrom: uid,
+      linkedUserId: uid
     });
-    // deactivate retailer account (keep record)
-    await fbUpdate("users/" + uid, { status: "converted_distributor", distributorId: null, tokens: 0 });
-    toast("Distributor created: " + did + " (comm every " + every + " → " + give + ")");
+    if (mode === "dual") {
+      await fbUpdate("users/" + uid, {
+        role: "dist_retailer",
+        status: (u.status === "pending" || u.status === "temp_approved") ? "active" : (u.status || "active"),
+        distributorId: did
+      });
+      toast("Dist+Retailer ready: same password se dono panel");
+    } else {
+      await fbUpdate("users/" + uid, { status: "converted_distributor", role: "distributor", distributorId: null, tokens: 0 });
+      toast("Distributor only: " + did);
+    }
     await loadAll(true);
   }
 
