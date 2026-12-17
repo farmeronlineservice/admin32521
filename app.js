@@ -681,9 +681,71 @@
     tbody.onclick = retailerActions;
   }
 
+
+  let _actState = null;
+  function openActionModal(title, sub, bodyHtml, onOk) {
+    _actState = { onOk };
+    const m = $("modalAction");
+    if (!m) { return Promise.resolve(null); }
+    if ($("actTitle")) $("actTitle").textContent = title || "Action";
+    if ($("actSub")) $("actSub").textContent = sub || "";
+    if ($("actBody")) $("actBody").innerHTML = bodyHtml || "";
+    m.classList.remove("hidden");
+    return new Promise((resolve) => {
+      _actState.resolve = resolve;
+      _actState.onOk = onOk;
+    });
+  }
+  function closeActionModal(result) {
+    const m = $("modalAction");
+    if (m) m.classList.add("hidden");
+    const st = _actState;
+    _actState = null;
+    if (st && st.resolve) st.resolve(result);
+  }
+  function bindActionModalOnce() {
+    if (bindActionModalOnce._done) return;
+    bindActionModalOnce._done = true;
+    if ($("btnActCancel")) $("btnActCancel").onclick = () => closeActionModal(null);
+    if ($("btnActOk")) $("btnActOk").onclick = async () => {
+      try {
+        if (_actState && typeof _actState.onOk === "function") {
+          const r = await _actState.onOk();
+          if (r === false) return; // validation failed, keep open
+          closeActionModal(r);
+        } else closeActionModal(true);
+      } catch (e) {
+        alert(e.message || String(e));
+      }
+    };
+    if ($("modalAction")) {
+      $("modalAction").addEventListener("click", (e) => {
+        if (e.target && e.target.id === "modalAction") closeActionModal(null);
+      });
+    }
+  }
+  bindActionModalOnce();
+  document.addEventListener("click", (e) => {
+    if (e.target.closest && e.target.closest(".dd")) return;
+    document.querySelectorAll(".dd.open").forEach((x) => x.classList.remove("open"));
+  }); // dd-global-close
+
+
   async function retailerActions(e) {
+    // 3-dot menu toggle
+    const ddBtn = e.target.closest(".dd-btn");
+    if (ddBtn) {
+      e.preventDefault();
+      e.stopPropagation();
+      const dd = ddBtn.closest(".dd");
+      document.querySelectorAll(".dd.open").forEach((x) => { if (x !== dd) x.classList.remove("open"); });
+      if (dd) dd.classList.toggle("open");
+      return;
+    }
     const b = e.target.closest("button[data-a]");
     if (!b) return;
+    // close menus
+    document.querySelectorAll(".dd.open").forEach((x) => x.classList.remove("open"));
     const id = b.dataset.id;
     const u = allUsers[id];
     if (!u) return;
@@ -716,46 +778,129 @@
       return;
     }
     if (a === "tok") {
-      const qty = parseInt(prompt("Credit tokens:", "10") || "0", 10);
-      if (!qty) return;
-      const r = parseFloat(prompt("Rate ₹ / token (income):", "10") || "0") || 0;
-      const tokens = (u.tokens || 0) + qty;
-      const h = Array.isArray(u.tokenHistory) ? u.tokenHistory.slice() : [];
-      h.push({ type: "credit", amount: qty, reason: "Admin @₹" + r, timestamp: Date.now(), balanceAfter: tokens });
-      await fbUpdate("users/" + id, { tokens, tokenHistory: h });
-      if (r > 0) await fbSet("admin_income/inc_" + Date.now(), { amount: qty * r, type: "manual_credit", userId: id, qty, rate: r, timestamp: Date.now() });
-    } else if (a === "deb") {
-      const qty = parseInt(prompt("Debit tokens:", "1") || "0", 10);
-      if (!qty || (u.tokens || 0) < qty) return alert("Invalid / insufficient");
-      const rf = parseFloat(prompt("Refund ₹ from income (0=skip):", "0") || "0") || 0;
-      const tokens = (u.tokens || 0) - qty;
-      const h = Array.isArray(u.tokenHistory) ? u.tokenHistory.slice() : [];
-      h.push({ type: "debit", amount: qty, reason: "Admin refund ₹" + rf, timestamp: Date.now(), balanceAfter: tokens });
-      await fbUpdate("users/" + id, { tokens, tokenHistory: h });
-      if (rf > 0) await fbSet("admin_income/inc_" + Date.now(), { amount: -rf, type: "refund", userId: id, timestamp: Date.now() });
-    } else if (a === "pass") { alert("Password: " + (u.password || "")); return; }
-    else if (a === "wa") {
+      const body = `
+        <label>Credit tokens</label>
+        <input type="number" id="rwQty" value="10" min="1">
+        <label>Rate ₹ / token (income)</label>
+        <input type="number" id="rwRate" value="10" min="0">
+        <p class="muted" style="font-size:12px">Current tokens: ${u.tokens || 0}</p>`;
+      await openActionModal("Credit retailer tokens", (u.name || "") + " · " + (u.mobile || ""), body, async () => {
+        const qty = parseInt(($("rwQty") && $("rwQty").value) || "0", 10);
+        if (!qty) { alert("Qty"); return false; }
+        const r = parseFloat(($("rwRate") && $("rwRate").value) || "0") || 0;
+        const tokens = (u.tokens || 0) + qty;
+        const h = Array.isArray(u.tokenHistory) ? u.tokenHistory.slice() : [];
+        h.push({ type: "credit", amount: qty, reason: "Admin @₹" + r, timestamp: Date.now(), balanceAfter: tokens });
+        await fbUpdate("users/" + id, { tokens, tokenHistory: h });
+        if (r > 0) await fbSet("admin_income/inc_" + Date.now(), { amount: qty * r, type: "manual_credit", userId: id, qty, rate: r, timestamp: Date.now() });
+        toast("Credited");
+        await loadAll(true);
+        return true;
+      });
+      return;
+    }
+    if (a === "deb") {
+      const body = `
+        <label>Debit tokens</label>
+        <input type="number" id="rwQty" value="1" min="1">
+        <label>Refund ₹ from income (0=skip)</label>
+        <input type="number" id="rwRefund" value="0" min="0">
+        <p class="muted" style="font-size:12px">Current tokens: ${u.tokens || 0}</p>`;
+      await openActionModal("Debit retailer tokens", (u.name || "") + " · " + (u.mobile || ""), body, async () => {
+        const qty = parseInt(($("rwQty") && $("rwQty").value) || "0", 10);
+        if (!qty || (u.tokens || 0) < qty) { alert("Invalid / insufficient"); return false; }
+        const rf = parseFloat(($("rwRefund") && $("rwRefund").value) || "0") || 0;
+        const tokens = (u.tokens || 0) - qty;
+        const h = Array.isArray(u.tokenHistory) ? u.tokenHistory.slice() : [];
+        h.push({ type: "debit", amount: qty, reason: "Admin debit", timestamp: Date.now(), balanceAfter: tokens });
+        await fbUpdate("users/" + id, { tokens, tokenHistory: h });
+        if (rf > 0) await fbSet("admin_income/inc_" + Date.now(), { amount: -rf, type: "manual_debit_refund", userId: id, qty, timestamp: Date.now() });
+        toast("Debited");
+        await loadAll(true);
+        return true;
+      });
+      return;
+    }
+    if (a === "setRole") {
+      const cur = roleLabel(u);
+      const body = `
+        <label>Role</label>
+        <select id="rolePick">
+          <option value="retailer">Retailer</option>
+          <option value="dist_retailer">Dist+Retailer</option>
+          <option value="distributor">Distributor only</option>
+        </select>
+        <p class="muted" style="font-size:12px">Current: ${esc(cur)}</p>`;
+      await openActionModal("Change role", (u.name || "") + " · " + (u.mobile || ""), body, async () => {
+        const role = ($("rolePick") && $("rolePick").value) || "retailer";
+        if (role === "dist_retailer") await convertRetailerToDistributor(id, "dual");
+        else if (role === "distributor") await convertRetailerToDistributor(id, "dist_only");
+        else {
+          await fbUpdate("users/" + id, { role: "retailer", status: u.status === "converted_distributor" ? "active" : (u.status || "active") });
+          toast("Role: retailer");
+          await loadAll(true);
+        }
+        return true;
+      });
+      if ($("rolePick")) $("rolePick").value = (cur === "dist_retailer" || cur === "distributor") ? cur : "retailer";
+      return;
+    }
+    if (a === "makeDist") {
+      await convertRetailerToDistributor(id, "dual");
+      return;
+    }
+    if (a === "pass") {
+      alert("Password: " + (u.password || "(empty)"));
+      return;
+    }
+    if (a === "wa") {
       const mob = String(u.mobile || "").replace(/\D/g, "").slice(-10);
-      const msg = `Namaste ${u.name || ""} ji\nMobile: ${u.mobile}\nPassword: ${u.password || ""}\nGroup: ${settings.waGroupLink || ""}`;
+      const msg = "Namaste " + (u.name || "") + " ji\nMobile: " + (u.mobile || "") + "\nPassword: " + (u.password || "");
       if (mob) window.open("https://wa.me/91" + mob + "?text=" + encodeURIComponent(msg), "_blank");
       return;
-    } else if (a === "stmt") { showStatement(id, u); return; }
-    else if (a === "rate") {
-      const n = prompt("Rate (blank=default):", u.tokenCost != null ? u.tokenCost : "");
-      if (n == null) return;
-      await fbUpdate("users/" + id, { tokenCost: String(n).trim() === "" ? null : parseInt(n, 10) });
-    } else if (a === "refill") await fbUpdate("users/" + id, { walletRefillDisabled: !u.walletRefillDisabled });
-    else if (a === "autopay") {
-      const currentlyOn = u.autoApprovePayments !== false;
-      const next = !currentlyOn;
-      await fbUpdate("users/" + id, { autoApprovePayments: next });
-      alert(next ? "Wallet Auto-Approve ON" : "Wallet Auto-Approve OFF");
-    } else if (a === "block") await fbUpdate("users/" + id, { status: u.status === "blocked" ? "active" : "blocked" });
-    else if (a === "del") {
-      if (!confirm("Delete retailer permanently?")) return;
-      await fbSet("users/" + id, null);
     }
-    await loadAll(true);
+    if (a === "stmt") {
+      const h = Array.isArray(u.tokenHistory) ? u.tokenHistory : [];
+      const rows = h.slice().reverse().map((x) => {
+        const when = x.timestamp ? new Date(x.timestamp).toLocaleString() : "";
+        return "<tr><td>" + esc(when) + "</td><td>" + esc(x.type) + "</td><td>" + (x.amount || 0) + "</td><td>" + esc(x.reason || "") + "</td><td>" + (x.balanceAfter != null ? x.balanceAfter : "") + "</td></tr>";
+      }).join("");
+      if ($("stmtBody")) $("stmtBody").innerHTML = "<p><b>" + esc(u.name) + "</b> · " + esc(u.mobile) + " · tokens " + (u.tokens || 0) + "</p><table><thead><tr><th>When</th><th>Type</th><th>Qty</th><th>Reason</th><th>Bal</th></tr></thead><tbody>" + (rows || "<tr><td colspan=5>Empty</td></tr>") + "</tbody></table>";
+      if ($("modalStmt")) $("modalStmt").classList.remove("hidden");
+      return;
+    }
+    if (a === "rate") {
+      const body = `<label>Token rate (blank = default)</label><input id="rwRateSet" value="${u.tokenCost != null ? u.tokenCost : ""}">`;
+      await openActionModal("Retailer rate", u.name || id, body, async () => {
+        const n = ($("rwRateSet") && $("rwRateSet").value);
+        await fbUpdate("users/" + id, { tokenCost: String(n).trim() === "" ? null : parseInt(n, 10) });
+        toast("Rate updated");
+        await loadAll(true);
+        return true;
+      });
+      return;
+    }
+    if (a === "refill") {
+      await fbUpdate("users/" + id, { walletRefillDisabled: !u.walletRefillDisabled });
+      await loadAll(true);
+      return;
+    }
+    if (a === "autopay") {
+      await fbUpdate("users/" + id, { autoApprovePayments: u.autoApprovePayments === false ? true : false });
+      await loadAll(true);
+      return;
+    }
+    if (a === "block") {
+      await fbUpdate("users/" + id, { status: u.status === "blocked" ? "active" : "blocked" });
+      await loadAll(true);
+      return;
+    }
+    if (a === "del") {
+      if (!confirm("Delete retailer " + (u.name || id) + "?")) return;
+      await fbSet("users/" + id, null);
+      await loadAll(true);
+      return;
+    }
   }
 
   ["retSearch", "retStatus", "retRoleFilter", "retTokFilter", "retAutoPayFilter", "retVersionFilter", "retSort", "retPageSize"].forEach((id) => {
@@ -885,31 +1030,6 @@
       const rid = b.dataset.id;
       const r = allTokenReqs[rid];
       if (!r) return;
-      if (b.dataset.a === "setRole") {
-        const uid = b.dataset.id || b.dataset.uid;
-        const u = allUsers[uid];
-        if (!u) return;
-        const cur = roleLabel(u);
-        const nr = prompt("Role set karein:\n- retailer\n- dist_retailer  (Dist+Retailer, same password)\n- distributor  (sirf dist)\n\nCurrent: " + cur, cur === "dist_retailer" ? "dist_retailer" : cur);
-        if (!nr) return;
-        const role = String(nr).trim().toLowerCase().replace(/\s+/g, "_");
-        if (role === "dist_retailer" || role === "both" || role === "dist+retailer") {
-          await convertRetailerToDistributor(uid, "dual");
-        } else if (role === "distributor" || role === "dist_only") {
-          await convertRetailerToDistributor(uid, "dist_only");
-        } else if (role === "retailer") {
-          await fbUpdate("users/" + uid, { role: "retailer", status: u.status === "converted_distributor" ? "active" : (u.status || "active"), distributorId: u.distributorId || null });
-          toast("Role set: retailer");
-          await loadAll(true);
-        } else {
-          alert("retailer / dist_retailer / distributor");
-        }
-        return;
-      }
-      if (b.dataset.a === "makeDist") {
-        await convertRetailerToDistributor(b.dataset.id || b.dataset.uid, "dual");
-        return;
-      }
       if (b.dataset.a === "edit") {
         $("teId").value = rid;
         $("teQty").value = r.amount || 0;
@@ -1052,29 +1172,119 @@
           .filter(([, u]) => u && u.status !== "converted_distributor")
           .map(([uid, u]) => ({
             uid,
-            label: (u.name || "") + " | " + (u.mobile || "") + " | now: " + (u.distributorId ? distName(u.distributorId) : "unmapped")
-          }));
+            name: u.name || "",
+            mobile: String(u.mobile || ""),
+            dist: u.distributorId ? distName(u.distributorId) : "—",
+            tokens: u.tokens || 0
+          }))
+          .sort((a, b2) => (a.name || "").localeCompare(b2.name || ""));
         if (!choices.length) return alert("Koi retailer nahi");
-        const lines = choices.slice(0, 50).map((c, i) => (i + 1) + ". " + c.label).join("\n");
-        const pick = prompt("Retailer number select (map under this distributor):\n\n" + lines, "1");
-        const idx = parseInt(pick, 10) - 1;
-        if (isNaN(idx) || idx < 0 || idx >= choices.length) return;
-        await fbUpdate("users/" + choices[idx].uid, { distributorId: id });
-        toast("Retailer mapped under distributor");
+        let selectedUid = "";
+        const body = `
+          <label>Search retailer</label>
+          <input id="mapSearch" placeholder="Name / mobile..." style="width:100%;margin-bottom:8px">
+          <div class="act-list" id="mapList"></div>
+          <p class="muted" id="mapSel" style="margin-top:8px;font-size:12px">Select a retailer</p>`;
+        const renderList = (q) => {
+          const list = $("mapList"); if (!list) return;
+          const qq = String(q || "").toLowerCase();
+          list.innerHTML = "";
+          const filtered = choices.filter((c) => !qq || (c.name + " " + c.mobile).toLowerCase().includes(qq));
+          filtered.slice(0, 200).forEach((c) => {
+            const btn = document.createElement("button");
+            btn.type = "button";
+            btn.innerHTML = "<b>" + esc(c.name) + "</b> · " + esc(c.mobile) + " · tok " + c.tokens + " · dist: " + esc(c.dist);
+            btn.onclick = () => {
+              selectedUid = c.uid;
+              list.querySelectorAll("button").forEach((x) => x.classList.remove("active"));
+              btn.classList.add("active");
+              if ($("mapSel")) $("mapSel").textContent = "Selected: " + c.name + " (" + c.mobile + ")";
+            };
+            list.appendChild(btn);
+          });
+          if (!filtered.length) list.innerHTML = "<div class='muted' style='padding:12px'>No match</div>";
+        };
+        await openActionModal("Map retailer under distributor", (d.name || id) + " · search & select", body, async () => {
+          if (!selectedUid) { alert("Retailer select karein"); return false; }
+          await fbUpdate("users/" + selectedUid, { distributorId: id });
+          toast("Retailer mapped");
+          await loadAll(true);
+          return true;
+        });
+        renderList("");
+        if ($("mapSearch")) $("mapSearch").oninput = () => renderList($("mapSearch").value);
+        return;
       } else if (b.dataset.a === "comm") {
-        const every = parseInt(prompt("Commission: every N retailer uses → credit tokens\nEvery N uses:", String(d.commissionEvery != null ? d.commissionEvery : ((settings && settings.distCommissionEvery) || 3))) || "", 10);
-        if (!every || every < 1) return;
-        const give = parseInt(prompt("Give tokens when rule matches:", String(d.commissionGive != null ? d.commissionGive : ((settings && settings.distCommissionGive) != null ? settings.distCommissionGive : 1))) || "0", 10);
-        if (isNaN(give) || give < 0) return;
-        await fbUpdate("distributors/" + id, { commissionEvery: every, commissionGive: give });
-        toast("Distributor commission saved: every " + every + " → " + give);
+        const every0 = d.commissionEvery != null ? d.commissionEvery : ((settings && settings.distCommissionEvery) || 3);
+        const give0 = d.commissionGive != null ? d.commissionGive : ((settings && settings.distCommissionGive) != null ? settings.distCommissionGive : 1);
+        const body = `
+          <label>Every N uses</label>
+          <input type="number" id="commEvery" value="${every0}" min="1">
+          <label>Give tokens</label>
+          <input type="number" id="commGive" value="${give0}" min="0">
+          <p class="muted" style="font-size:12px;margin-top:8px">Example: Every 3 → 1 = retailer 3 cards par distributor ko 1 token</p>`;
+        await openActionModal("Distributor commission", d.name || id, body, async () => {
+          const every = parseInt(($("commEvery") && $("commEvery").value) || "0", 10);
+          const give = parseInt(($("commGive") && $("commGive").value) || "0", 10);
+          if (!every || every < 1) { alert("Every N invalid"); return false; }
+          if (isNaN(give) || give < 0) { alert("Give invalid"); return false; }
+          await fbUpdate("distributors/" + id, { commissionEvery: every, commissionGive: give });
+          toast("Commission saved: every " + every + " → " + give);
+          await loadAll(true);
+          return true;
+        });
+        return;
+      } else if (b.dataset.a === "add") {
+        const body = `
+          <label>Add tokens</label>
+          <input type="number" id="dwQty" value="10" min="1">
+          <label>Amount ₹ (income note, 0=skip)</label>
+          <input type="number" id="dwRate" value="0" min="0">`;
+        await openActionModal("Add distributor tokens", d.name || id, body, async () => {
+          const qty = parseInt(($("dwQty") && $("dwQty").value) || "0", 10);
+          if (!qty) { alert("Qty"); return false; }
+          const rate = parseFloat(($("dwRate") && $("dwRate").value) || "0") || 0;
+          const tokens = (d.tokens || 0) + qty;
+          const h = Array.isArray(d.tokenHistory) ? d.tokenHistory.slice() : [];
+          h.push({ type: "credit", amount: qty, reason: "Admin add", rate, timestamp: Date.now(), balanceAfter: tokens });
+          await fbUpdate("distributors/" + id, { tokens, tokenHistory: h.slice(-50) });
+          if (rate > 0) await fbSet("admin_income/inc_" + Date.now(), { amount: rate, type: "dist_topup", userId: id, timestamp: Date.now() });
+          toast("Tokens added");
+          await loadAll(true);
+          return true;
+        });
+        return;
+      } else if (b.dataset.a === "sub") {
+        const body = `
+          <label>Debit tokens</label>
+          <input type="number" id="dwQty" value="1" min="1">
+          <p class="muted" style="font-size:12px">Current: ${d.tokens || 0}</p>`;
+        await openActionModal("Debit distributor tokens", d.name || id, body, async () => {
+          const qty = parseInt(($("dwQty") && $("dwQty").value) || "0", 10);
+          if (!qty || (d.tokens || 0) < qty) { alert("Invalid / insufficient"); return false; }
+          const tokens = (d.tokens || 0) - qty;
+          const h = Array.isArray(d.tokenHistory) ? d.tokenHistory.slice() : [];
+          h.push({ type: "debit", amount: qty, reason: "Admin debit", timestamp: Date.now(), balanceAfter: tokens });
+          await fbUpdate("distributors/" + id, { tokens, tokenHistory: h.slice(-50) });
+          toast("Tokens debited");
+          await loadAll(true);
+          return true;
+        });
+        return;
       } else if (b.dataset.a === "pass") {
-        const np = prompt("New password:", d.password || "");
-        if (np == null || String(np) === "") return;
-        await fbUpdate("distributors/" + id, { password: String(np), mobile: String(d.mobile || "").replace(/\D/g, "").slice(-10) });
-        const link = d.linkedUserId || ("u_" + String(d.mobile || "").replace(/\D/g, "").slice(-10));
-        try { await fbUpdate("users/" + link, { password: String(np) }); } catch (e) {}
-        toast("Password updated (dist + linked retailer)");
+        const body = `<label>New password</label><input id="dwPass" value="${esc(d.password || "")}">
+          <p class="muted" style="font-size:12px">Linked retailer password bhi update hoga</p>`;
+        await openActionModal("Distributor password", d.name || id, body, async () => {
+          const np = ($("dwPass") && $("dwPass").value) || "";
+          if (!String(np)) { alert("Password"); return false; }
+          await fbUpdate("distributors/" + id, { password: String(np), mobile: String(d.mobile || "").replace(/\D/g, "").slice(-10) });
+          const link = d.linkedUserId || ("u_" + String(d.mobile || "").replace(/\D/g, "").slice(-10));
+          try { await fbUpdate("users/" + link, { password: String(np) }); } catch (e) {}
+          toast("Password updated");
+          await loadAll(true);
+          return true;
+        });
+        return;
       } else if (b.dataset.a === "toRet") {
         if (!confirm("Is distributor ko Retailer-only bana dein? Distributor record soft-remove / user active.")) return;
         const mob = String(d.mobile || "").replace(/\D/g, "").slice(-10);

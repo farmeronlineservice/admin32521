@@ -138,3 +138,34 @@ a{color:#6ee7b7}
   width: 0 !important; min-width: 0 !important; overflow: hidden; border: none; padding: 0;
 }
 .topbar { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+
+/* Dropdown actions */
+.dd{position:relative;display:inline-block}
+.dd-btn{min-width:34px;padding:4px 8px;font-size:16px;line-height:1;cursor:pointer}
+.dd-menu{
+  display:none;position:absolute;right:0;top:100%;z-index:2000;
+  min-width:200px;max-height:320px;overflow-y:auto;
+  background:var(--panel,#0f172a);border:1px solid var(--line,#334155);
+  border-radius:10px;padding:6px;box-shadow:0 12px 40px rgba(0,0,0,.45)
+}
+.dd.open .dd-menu{display:block}
+.dd-menu button,.dd-menu .menu-item{
+  display:block;width:100%;text-align:left;border:0;background:transparent;
+  color:var(--text,#e2e8f0);padding:8px 10px;border-radius:8px;cursor:pointer;font-size:13px
+}
+.dd-menu button:hover{background:#1e293b}
+.table-wrap{overflow:auto}
+.table-wrap table{overflow:visible}
+.table-wrap td{overflow:visible}
+
+/* Action modal */
+#modalAction.modal .modal-box{max-width:520px}
+.act-list{max-height:280px;overflow:auto;border:1px solid var(--line,#334155);border-radius:8px;margin-top:8px}
+.act-list button{
+  display:block;width:100%;text-align:left;padding:10px 12px;border:0;border-bottom:1px solid var(--line,#334155);
+  background:transparent;color:inherit;cursor:pointer
+}
+.act-list button:hover,.act-list button.active{background:#1e293b}
+.act-list button:last-child{border-bottom:0}
+.act-row{display:flex;gap:8px;flex-wrap:wrap;margin-top:10px}
+.act-row input,.act-row select{flex:1;min-width:120px}
