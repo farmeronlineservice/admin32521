@@ -102,19 +102,169 @@
     };
   }
 
-  // Auth
+  // Auth — Firebase Auth + DB admin fallback (quota / no Auth user)
+  async function enterAdminPanel(meta) {
+    try {
+      sessionStorage.setItem("adminPanelSession", JSON.stringify({
+        id: (meta && meta.id) || "admin",
+        name: (meta && meta.name) || "Admin",
+        at: Date.now(),
+        mode: (meta && meta.mode) || "auth"
+      }));
+    } catch (e) {}
+    show($("loginPage"), false);
+    show($("app"), true);
+    try { await loadAll(true); } catch (e) { console.error(e); }
+  }
+
+  async function tryDbAdminLogin(emailOrId, pass) {
+    const raw = String(emailOrId || "").trim();
+    const passStr = String(pass || "");
+    if (!raw || !passStr) return null;
+    const candidates = [];
+    if (raw.includes("@")) {
+      candidates.push(raw.split("@")[0]);
+      candidates.push(raw);
+    } else {
+      candidates.push(raw);
+    }
+    candidates.push("admin");
+    const seen = new Set();
+    for (const id of candidates) {
+      const key = String(id || "").trim();
+      if (!key || seen.has(key)) continue;
+      seen.add(key);
+      let adm = null;
+      try { adm = await safeGet("admins/" + key); } catch (e) {}
+      if (adm && String(adm.password) === passStr) {
+        return { id: key, name: adm.name || key, mode: "db" };
+      }
+    }
+    // bootstrap default
+    if ((raw === "admin" || raw.toLowerCase() === "admin" || raw.startsWith("admin@")) && passStr === "admin123") {
+      try {
+        await fbSet("admins/admin", { id: "admin", name: "Super Admin", password: "admin123", role: "admin", createdAt: Date.now() });
+      } catch (e) {}
+      return { id: "admin", name: "Super Admin", mode: "db" };
+    }
+    // scan all admins
+    try {
+      const all = await safeGet("admins") || {};
+      for (const [k, v] of Object.entries(all)) {
+        if (v && String(v.password) === passStr) {
+          const idMatch = !raw.includes("@") && (k === raw || String(v.email || "") === raw);
+          const emailMatch = raw.includes("@") && (String(v.email || "") === raw || k === raw.split("@")[0]);
+          if (idMatch || emailMatch || String(v.password) === passStr) {
+            // if password matches and id/email roughly matches OR only one admin
+            if (k === raw || String(v.email || "") === raw || raw === "admin" || Object.keys(all).length === 1) {
+              return { id: k, name: v.name || k, mode: "db" };
+            }
+          }
+        }
+      }
+      // last: password match only for key admin
+      if (all.admin && String(all.admin.password) === passStr) {
+        return { id: "admin", name: all.admin.name || "Admin", mode: "db" };
+      }
+    } catch (e) {}
+    return null;
+  }
+
   $("btnLogin").onclick = async () => {
     const err = $("loginError");
     show(err, false);
+    const email = (($("loginEmail") && $("loginEmail").value) || "").trim();
+    const pass = ($("loginPass") && $("loginPass").value) || "";
+    if (!email || !pass) {
+      if (err) { err.textContent = "Email/ID aur Password likhein"; show(err, true); }
+      return;
+    }
     try {
       initFirebase();
-      await auth.signInWithEmailAndPassword($("loginEmail").value.trim(), $("loginPass").value);
     } catch (e) {
       if (err) { err.textContent = e.message || String(e); show(err, true); }
+      return;
+    }
+
+    // 1) Try Firebase Auth (may hit quota)
+    let authOk = false;
+    try {
+      await auth.signInWithEmailAndPassword(email, pass);
+      authOk = true;
+    } catch (e1) {
+      const msg = (e1 && e1.message) || String(e1);
+      const code = (e1 && e1.code) || "";
+      // 2) Fallback DB admin — avoids auth/quota-exceeded
+      try {
+        const meta = await tryDbAdminLogin(email, pass);
+        if (meta) {
+          await enterAdminPanel(meta);
+          return;
+        }
+      } catch (e2) { console.warn(e2); }
+      if (err) {
+        err.textContent = (code === "auth/quota-exceeded" || /quota/i.test(msg))
+          ? "Firebase Auth quota full. DB admin password se try karein (admins node) ya baad me login karein.\n" + msg
+          : msg;
+        show(err, true);
+      }
+      return;
+    }
+    if (authOk) {
+      // onAuthStateChanged will open panel; also force enter
+      await enterAdminPanel({ id: email, name: email, mode: "auth" });
     }
   };
-  $("loginPass").onkeydown = (e) => { if (e.key === "Enter") $("btnLogin").click(); };
-  $("btnLogout").onclick = async () => { try { await auth.signOut(); } catch (e) {} };
+
+  if ($("loginPass")) $("loginPass").onkeydown = (e) => { if (e.key === "Enter") $("btnLogin").click(); };
+  if ($("loginEmail")) $("loginEmail").onkeydown = (e) => { if (e.key === "Enter") $("btnLogin").click(); };
+
+  $("btnLogout").onclick = async () => {
+    try { sessionStorage.removeItem("adminPanelSession"); } catch (e) {}
+    try { await auth.signOut(); } catch (e) {}
+    show($("app"), false);
+    show($("loginPage"), true);
+  };
+
+  // Restore session / auth state
+  try {
+    initFirebase();
+    auth.onAuthStateChanged(async (user) => {
+      if (user) {
+        show($("loginPage"), false);
+        show($("app"), true);
+        try { await loadAll(false); } catch (e) {}
+        return;
+      }
+      // No Firebase user — allow DB session for a day
+      try {
+        const raw = sessionStorage.getItem("adminPanelSession");
+        if (raw) {
+          const s = JSON.parse(raw);
+          if (s && s.at && Date.now() - s.at < 24 * 3600 * 1000) {
+            show($("loginPage"), false);
+            show($("app"), true);
+            try { await loadAll(false); } catch (e) {}
+            return;
+          }
+        }
+      } catch (e) {}
+      show($("app"), false);
+      show($("loginPage"), true);
+    });
+  } catch (e) {
+    console.warn("auth init", e);
+    // Offline / config — still try session
+    try {
+      const raw = sessionStorage.getItem("adminPanelSession");
+      if (raw) {
+        show($("loginPage"), false);
+        show($("app"), true);
+        initFirebase();
+        loadAll(true);
+      }
+    } catch (e2) {}
+  }
 
   document.querySelectorAll(".nav").forEach((btn) => {
     btn.onclick = () => {
@@ -806,8 +956,8 @@
     if (mob.length < 10) return alert("Invalid mobile");
     const pass = String(u.password != null ? u.password : mob);
     const did = "d_" + mob;
-    const every = (allSettings && allSettings.distCommissionEvery) || 3;
-    const give = (allSettings && allSettings.distCommissionGive) != null ? allSettings.distCommissionGive : 1;
+    const every = (settings && settings.distCommissionEvery) || 3;
+    const give = (settings && settings.distCommissionGive) != null ? settings.distCommissionGive : 1;
     const existing = allDists[did];
 
     const distPayload = {
@@ -857,8 +1007,8 @@
     Object.entries(allDists || {}).forEach(([did, d]) => {
       if (!d) return;
       const count = Object.values(allUsers || {}).filter((u) => u && u.distributorId === did).length;
-      const every = d.commissionEvery != null ? d.commissionEvery : ((allSettings && allSettings.distCommissionEvery) || 3);
-      const give = d.commissionGive != null ? d.commissionGive : ((allSettings && allSettings.distCommissionGive) != null ? allSettings.distCommissionGive : 1);
+      const every = d.commissionEvery != null ? d.commissionEvery : ((settings && settings.distCommissionEvery) || 3);
+      const give = d.commissionGive != null ? d.commissionGive : ((settings && settings.distCommissionGive) != null ? settings.distCommissionGive : 1);
       const tr = document.createElement("tr");
       tr.innerHTML = `<td>${esc(d.name)}</td><td>${esc(d.mobile)}</td><td><b>${d.tokens || 0}</b></td>
         <td>${d.totalCommission || 0}</td><td>${count}</td>
@@ -912,9 +1062,9 @@
         await fbUpdate("users/" + choices[idx].uid, { distributorId: id });
         toast("Retailer mapped under distributor");
       } else if (b.dataset.a === "comm") {
-        const every = parseInt(prompt("Commission: every N retailer uses → credit tokens\nEvery N uses:", String(d.commissionEvery != null ? d.commissionEvery : ((allSettings && allSettings.distCommissionEvery) || 3))) || "", 10);
+        const every = parseInt(prompt("Commission: every N retailer uses → credit tokens\nEvery N uses:", String(d.commissionEvery != null ? d.commissionEvery : ((settings && settings.distCommissionEvery) || 3))) || "", 10);
         if (!every || every < 1) return;
-        const give = parseInt(prompt("Give tokens when rule matches:", String(d.commissionGive != null ? d.commissionGive : ((allSettings && allSettings.distCommissionGive) != null ? allSettings.distCommissionGive : 1))) || "0", 10);
+        const give = parseInt(prompt("Give tokens when rule matches:", String(d.commissionGive != null ? d.commissionGive : ((settings && settings.distCommissionGive) != null ? settings.distCommissionGive : 1))) || "0", 10);
         if (isNaN(give) || give < 0) return;
         await fbUpdate("distributors/" + id, { commissionEvery: every, commissionGive: give });
         toast("Distributor commission saved: every " + every + " → " + give);
