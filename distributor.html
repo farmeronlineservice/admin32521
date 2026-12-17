@@ -8,10 +8,18 @@
 <link rel="stylesheet" href="styles.css">
 <style>
 .tabs{display:flex;gap:6px;flex-wrap:wrap;margin-bottom:14px}
-.tabs button{padding:8px 12px;border-radius:8px;border:1px solid var(--line);background:var(--card);color:var(--text);cursor:pointer;font-family:inherit}
+.tabs button{padding:8px 12px;border-radius:8px;border:1px solid var(--line);background:var(--card);color:var(--text);cursor:pointer;font-family:inherit;font-size:13px}
 .tabs button.active{background:#064e3b;color:#6ee7b7;border-color:#065f46}
 .panel{display:none}.panel.active{display:block}
-@media(max-width:700px){.main{padding:12px}}
+.stat-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(140px,1fr));gap:10px;margin-bottom:14px}
+.stat{background:var(--card);border:1px solid var(--line);border-radius:10px;padding:12px}
+.stat b{display:block;font-size:1.25rem;color:#6ee7b7}
+.stat span{font-size:12px;color:var(--muted)}
+.table-wrap{overflow:auto}
+table{width:100%;border-collapse:collapse;font-size:13px}
+th,td{padding:8px 6px;border-bottom:1px solid var(--line);text-align:left;vertical-align:top}
+th{color:var(--muted);font-weight:600}
+.actions{display:flex;flex-wrap:wrap;gap:4px}
 </style>
 </head>
 <body>
@@ -25,26 +33,39 @@
     <p class="hint"><a href="index.html" style="color:#6ee7b7">Admin →</a></p>
   </div>
 </div>
-<div id="app" class="hidden" style="max-width:960px;margin:0 auto;padding:16px">
+<div id="app" class="hidden" style="max-width:1100px;margin:0 auto;padding:16px">
   <header class="topbar">
     <h2 id="distTitle">Distributor</h2>
     <div class="topbar-actions">
       <span class="badge ok" id="tokBadge">Tokens: 0</span>
+      <button class="btn btn-sm" id="btnRefresh">Refresh</button>
       <button class="btn btn-sm" id="btnLogout">Logout</button>
     </div>
   </header>
+  <div class="stat-grid">
+    <div class="stat"><b id="stTok">0</b><span>Wallet tokens</span></div>
+    <div class="stat"><b id="stComm">0</b><span>Total commission</span></div>
+    <div class="stat"><b id="stRet">0</b><span>My retailers</span></div>
+    <div class="stat"><b id="stRule">3→1</b><span>Commission rule</span></div>
+  </div>
   <div class="tabs">
     <button class="active" data-p="retailers">My Retailers</button>
     <button data-p="add">Add Retailer</button>
-    <button data-p="earn">My Earnings / Wallet</button>
-    <button data-p="hist">My History</button>
+    <button data-p="credit">Credit / Debit</button>
+    <button data-p="earn">Earnings</button>
+    <button data-p="hist">Wallet History</button>
+    <button data-p="rhist">Retailer History</button>
   </div>
   <div id="p-retailers" class="panel active">
     <div class="card">
-      <p class="muted">Sirf aapke under wale retailers. Transfer aapke wallet se hota hai.</p>
+      <div style="display:flex;gap:8px;flex-wrap:wrap;margin-bottom:10px">
+        <input id="retQ" placeholder="Search name / mobile" style="flex:1;min-width:160px">
+        <select id="retStatus"><option value="">All status</option><option value="active">Active</option><option value="blocked">Blocked</option><option value="temp_approved">Temp</option></select>
+      </div>
+      <p class="muted">Sirf aapke under wale retailers. Token transfer aapke wallet se hota hai.</p>
       <div class="table-wrap">
         <table>
-          <thead><tr><th>Name</th><th>Mobile</th><th>Tokens</th><th>Status</th><th>Used</th><th>Actions</th></tr></thead>
+          <thead><tr><th>Name</th><th>Mobile</th><th>Tokens</th><th>Status</th><th>Used</th><th>Refill</th><th>Actions</th></tr></thead>
           <tbody id="retTable"></tbody>
         </table>
       </div>
@@ -57,130 +78,200 @@
       <label>Mobile</label><input id="rMobile" maxlength="10">
       <label>Password</label><input id="rPass" value="123456">
       <label>Address</label><input id="rAddr">
-      <label>Start tokens (aapke wallet se)</label><input id="rTok" type="number" value="0">
-      <button class="btn btn-primary" id="btnAddRet" style="margin-top:12px">Create</button>
+      <label>Starting tokens (aapke wallet se)</label><input type="number" id="rTok" value="0" min="0">
+      <button class="btn btn-primary" id="btnAddRet">Create Retailer</button>
+    </div>
+  </div>
+  <div id="p-credit" class="panel">
+    <div class="card">
+      <h3>Credit / Debit retailer tokens</h3>
+      <label>Retailer</label><select id="cdRet"><option value="">Select</option></select>
+      <label>Type</label><select id="cdType"><option value="credit">Credit (+)</option><option value="debit">Debit (−)</option></select>
+      <label>Tokens</label><input type="number" id="cdQty" min="1" value="1">
+      <label>Note</label><input id="cdNote" placeholder="optional">
+      <button class="btn btn-primary" id="btnCd">Submit</button>
+      <p class="muted" style="margin-top:8px">Credit = aapke wallet se retailer ko. Debit = retailer se wapas aapke wallet me.</p>
     </div>
   </div>
   <div id="p-earn" class="panel">
     <div class="card">
-      <h3>Wallet / Commission</h3>
-      <p>Balance: <b id="bal2">0</b> · Total commission: <b id="comm">0</b></p>
-      <p class="muted">Retailer generate par admin rule ke hisaab se commission milta hai.</p>
+      <h3>Commission / Earnings</h3>
+      <p>Total commission tokens: <b id="earnTotal">0</b></p>
+      <p class="muted" id="earnRule">Rule: every 3 uses → 1 token</p>
+      <div class="table-wrap">
+        <table>
+          <thead><tr><th>When</th><th>Type</th><th>Amount</th><th>Reason</th><th>Balance</th></tr></thead>
+          <tbody id="earnTable"></tbody>
+        </table>
+      </div>
     </div>
   </div>
   <div id="p-hist" class="panel">
-    <div class="card"><h3>My token history</h3><pre id="hist" class="muted" style="white-space:pre-wrap;font-size:12px"></pre></div>
+    <div class="card">
+      <h3>My Wallet History</h3>
+      <pre id="hist" style="white-space:pre-wrap;font-size:12px;max-height:420px;overflow:auto"></pre>
+    </div>
+  </div>
+  <div id="p-rhist" class="panel">
+    <div class="card">
+      <h3>Retailer Wallet History</h3>
+      <label>Retailer</label><select id="rhRet"><option value="">Select</option></select>
+      <pre id="rhOut" style="white-space:pre-wrap;font-size:12px;max-height:420px;overflow:auto;margin-top:10px"></pre>
+    </div>
   </div>
 </div>
-<script src="https://www.gstatic.com/firebasejs/10.14.0/firebase-app-compat.js"></script>
-<script src="https://www.gstatic.com/firebasejs/10.14.0/firebase-auth-compat.js"></script>
-<script src="https://www.gstatic.com/firebasejs/10.14.0/firebase-database-compat.js"></script>
+<script src="https://www.gstatic.com/firebasejs/9.23.0/firebase-app-compat.js"></script>
+<script src="https://www.gstatic.com/firebasejs/9.23.0/firebase-database-compat.js"></script>
 <script src="firebase-config.js"></script>
 <script>
 (function(){
-  let db, distId, dist;
-  const $ = id => document.getElementById(id);
+  let db, distId, dist, allUsers = {};
+  const $ = (id) => document.getElementById(id);
+  function esc(s){ return String(s??"").replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;","\"":"&quot;","'":"&#39;"}[c])); }
   function init(){ if(!firebase.apps.length) firebase.initializeApp(window.FIREBASE_CONFIG); db = firebase.database(); }
-  async function ensureDistAuth(mobile, password){
-    const email = mobile + "@dist.farmerid.app";
-    try { await firebase.auth().signInWithEmailAndPassword(email, password); }
-    catch(e){
-      try { await firebase.auth().createUserWithEmailAndPassword(email, password); }
-      catch(e2){ throw e2; }
-    }
-  }
   async function get(p){ return (await db.ref(p).once("value")).val(); }
   async function update(p,d){ await db.ref(p).update(d); }
   async function set(p,d){ await db.ref(p).set(d); }
-
-  document.querySelectorAll(".tabs button").forEach(b=>{
-    b.onclick=()=>{
-      document.querySelectorAll(".tabs button").forEach(x=>x.classList.remove("active"));
-      b.classList.add("active");
-      document.querySelectorAll(".panel").forEach(x=>x.classList.remove("active"));
-      $("p-"+b.dataset.p).classList.add("active");
-    };
-  });
+  function showErr(m){ const e=$("loginError"); if(!e) return; e.textContent=m||""; e.classList.toggle("hidden",!m); }
 
   $("btnLogin").onclick = async ()=>{
-    const err=$("loginError"); err.classList.add("hidden");
     try{
       init();
-      const mobile=$("loginMobile").value.replace(/\D/g,"").slice(0,10);
-      const id="d_"+mobile;
-      const pass=$("loginPass").value;
-      // Auth first (secure rules)
-      await ensureDistAuth(mobile, pass);
-      const d=await get("distributors/"+id);
-      if(!d||d.password!==pass) throw new Error("Galat mobile/password");
-      if(d.status==="blocked") throw new Error("Blocked");
+      const mobile=($("loginMobile").value||"").replace(/\D/g,"").slice(-10);
+      const password=$("loginPass").value||"";
+      if(mobile.length<10) return showErr("Valid mobile");
+      const snap=await db.ref("distributors").orderByChild("mobile").equalTo(mobile).once("value");
+      const val=snap.val()||{};
+      const entry=Object.entries(val).find(([,d])=>d && String(d.password)===String(password));
+      if(!entry) return showErr("Invalid login");
+      const [id,d]=entry;
+      if(d.status==="blocked") return showErr("Account blocked");
       distId=id; dist=d;
-      sessionStorage.setItem("distId",id);
+      sessionStorage.setItem("distId", id);
+      showErr("");
       await showApp();
-    }catch(e){ err.textContent=e.message||String(e); err.classList.remove("hidden"); }
+    }catch(e){ showErr(e.message||String(e)); }
   };
-  $("btnLogout").onclick=()=>{ sessionStorage.removeItem("distId"); location.reload(); };
-
-  async function showApp(){
-    $("loginPage").classList.add("hidden");
-    $("app").classList.remove("hidden");
-    dist = await get("distributors/"+distId);
-    $("distTitle").textContent = dist.name||"Distributor";
-    $("tokBadge").textContent = "Tokens: "+(dist.tokens||0);
-    $("bal2").textContent = dist.tokens||0;
-    $("comm").textContent = dist.totalCommission||0;
-    const users = (await get("users"))||{};
-    const tbody=$("retTable"); tbody.innerHTML="";
-    Object.entries(users).forEach(([uid,u])=>{
-      if(!u||u.distributorId!==distId) return;
+  $("btnLogout").onclick = ()=>{ sessionStorage.removeItem("distId"); location.reload(); };
+  $("btnRefresh").onclick = ()=> showApp();
+  document.querySelectorAll(".tabs button").forEach(btn=>{
+    btn.onclick=()=>{
+      document.querySelectorAll(".tabs button").forEach(b=>b.classList.remove("active"));
+      document.querySelectorAll(".panel").forEach(p=>p.classList.remove("active"));
+      btn.classList.add("active");
+      const p=$("p-"+btn.dataset.p);
+      if(p) p.classList.add("active");
+    };
+  });
+  function myRetailers(){ return Object.entries(allUsers||{}).filter(([,u])=>u && u.distributorId===distId); }
+  function fillRetSelects(){
+    const opts = myRetailers().map(([id,u])=>`<option value="${esc(id)}">${esc(u.name||"")} (${esc(u.mobile||"")})</option>`).join("");
+    if($("cdRet")) $("cdRet").innerHTML = `<option value="">Select</option>`+opts;
+    if($("rhRet")) $("rhRet").innerHTML = `<option value="">Select</option>`+opts;
+  }
+  function renderRetailers(){
+    const q=(($("retQ")&&$("retQ").value)||"").toLowerCase();
+    const st=($("retStatus")&&$("retStatus").value)||"";
+    const tbody=$("retTable"); if(!tbody) return;
+    tbody.innerHTML="";
+    myRetailers().forEach(([uid,u])=>{
+      if(st && (u.status||"")!==st) return;
+      const hay=((u.name||"")+" "+(u.mobile||"")).toLowerCase();
+      if(q && !hay.includes(q)) return;
       const tr=document.createElement("tr");
-      tr.innerHTML=`<td>${u.name||""}</td><td>${u.mobile||""}</td><td><b>${u.tokens||0}</b></td>
-        <td>${u.status||""}</td><td>${u.totalUsed||0}</td>
-        <td>
-          <button class="btn btn-sm" data-a="add" data-id="${uid}">+Tok</button>
-          <button class="btn btn-sm" data-a="pass" data-id="${uid}">Pass</button>
-          <button class="btn btn-sm" data-a="wa" data-id="${uid}">WA</button>
-          <button class="btn btn-sm" data-a="hist" data-id="${uid}">History</button>
-          <button class="btn btn-sm btn-danger" data-a="block" data-id="${uid}">${u.status==="blocked"?"Unblock":"Block"}</button>
+      tr.innerHTML=`<td>${esc(u.name)}</td><td>${esc(u.mobile)}</td><td><b>${u.tokens||0}</b></td>
+        <td>${esc(u.status||"")}</td><td>${u.totalUsed||0}</td>
+        <td>${u.walletRefillDisabled?"OFF":"ON"}</td>
+        <td class="actions">
+          <button class="btn btn-sm" data-a="plus" data-id="${esc(uid)}">+Tok</button>
+          <button class="btn btn-sm" data-a="minus" data-id="${esc(uid)}">−Tok</button>
+          <button class="btn btn-sm" data-a="pass" data-id="${esc(uid)}">Pass</button>
+          <button class="btn btn-sm" data-a="wa" data-id="${esc(uid)}">WA</button>
+          <button class="btn btn-sm" data-a="refill" data-id="${esc(uid)}">${u.walletRefillDisabled?"Refill ON":"Refill OFF"}</button>
+          <button class="btn btn-sm" data-a="block" data-id="${esc(uid)}">${u.status==="blocked"?"Unblock":"Block"}</button>
         </td>`;
       tbody.appendChild(tr);
     });
     tbody.onclick = async (e)=>{
       const b=e.target.closest("button"); if(!b) return;
-      const uid=b.dataset.id; const u=await get("users/"+uid); if(!u) return;
+      const uid=b.dataset.id; const u=allUsers[uid]; if(!u) return;
       dist=await get("distributors/"+distId);
-      if(b.dataset.a==="add"){
-        const n=parseInt(prompt("Transfer tokens from YOUR wallet:", "5")||"0",10);
-        if(!n||n<1) return;
-        if((dist.tokens||0)<n) return alert("Aapke paas tokens kam hain");
-        const dt=(dist.tokens||0)-n, ut=(u.tokens||0)+n;
-        const dh=Array.isArray(dist.tokenHistory)?dist.tokenHistory:[];
-        dh.push({type:"debit",amount:n,reason:"To "+(u.mobile||uid),timestamp:Date.now(),balanceAfter:dt});
+      if(b.dataset.a==="plus"){
+        const n=parseInt(prompt("Credit tokens from your wallet:", "5")||"0",10); if(!n||n<1) return;
+        if(n>(dist.tokens||0)) return alert("Aapke tokens kam");
+        const ut=(u.tokens||0)+n; const dt=(dist.tokens||0)-n;
         const uh=Array.isArray(u.tokenHistory)?u.tokenHistory:[];
+        const dh=Array.isArray(dist.tokenHistory)?dist.tokenHistory:[];
         uh.push({type:"credit",amount:n,reason:"From distributor",timestamp:Date.now(),balanceAfter:ut});
-        await update("distributors/"+distId,{tokens:dt,tokenHistory:dh.slice(-50)});
+        dh.push({type:"debit",amount:n,reason:"To retailer "+(u.mobile||uid),timestamp:Date.now(),balanceAfter:dt});
         await update("users/"+uid,{tokens:ut,tokenHistory:uh.slice(-50)});
-        alert("OK"); showApp();
+        await update("distributors/"+distId,{tokens:dt,tokenHistory:dh.slice(-50)});
+        await showApp();
+      } else if(b.dataset.a==="minus"){
+        const n=parseInt(prompt("Debit tokens (back to your wallet):", "1")||"0",10); if(!n||n<1) return;
+        if(n>(u.tokens||0)) return alert("Retailer ke tokens kam");
+        const ut=(u.tokens||0)-n; const dt=(dist.tokens||0)+n;
+        const uh=Array.isArray(u.tokenHistory)?u.tokenHistory:[];
+        const dh=Array.isArray(dist.tokenHistory)?dist.tokenHistory:[];
+        uh.push({type:"debit",amount:n,reason:"To distributor",timestamp:Date.now(),balanceAfter:ut});
+        dh.push({type:"credit",amount:n,reason:"From retailer "+(u.mobile||uid),timestamp:Date.now(),balanceAfter:dt});
+        await update("users/"+uid,{tokens:ut,tokenHistory:uh.slice(-50)});
+        await update("distributors/"+distId,{tokens:dt,tokenHistory:dh.slice(-50)});
+        await showApp();
       } else if(b.dataset.a==="pass"){
-        alert("Password: "+(u.password||""));
         const np=prompt("New password (blank=no change):", u.password||"");
-        if(np) await update("users/"+uid,{password:np});
+        if(np){ await update("users/"+uid,{password:np}); alert("Updated"); }
       } else if(b.dataset.a==="wa"){
         const mob=String(u.mobile||"").replace(/\D/g,"").slice(-10);
-        const msg=`Namaste ${u.name||""} ji\nMobile: ${u.mobile}\nPassword: ${u.password||""}`;
+        const msg="Namaste "+(u.name||"")+" ji\nMobile: "+(u.mobile||"")+"\nPassword: "+(u.password||"");
         if(mob) window.open("https://wa.me/91"+mob+"?text="+encodeURIComponent(msg),"_blank");
-      } else if(b.dataset.a==="hist"){
-        const h=Array.isArray(u.tokenHistory)?u.tokenHistory:[];
-        alert(h.slice(-15).map(x=>`${x.type} ${x.amount} ${x.reason||""}`).join("\n")||"Empty");
+      } else if(b.dataset.a==="refill"){
+        await update("users/"+uid,{walletRefillDisabled:!u.walletRefillDisabled});
+        await showApp();
       } else if(b.dataset.a==="block"){
         await update("users/"+uid,{status:u.status==="blocked"?"active":"blocked"});
-        showApp();
+        await showApp();
       }
     };
-    const h=Array.isArray(dist.tokenHistory)?dist.tokenHistory:[];
-    $("hist").textContent=h.slice().reverse().map(x=>`${x.type} ${x.amount} — ${x.reason||""}`).join("\n")||"No history";
   }
-
+  function renderEarn(){
+    const h=Array.isArray(dist.tokenHistory)?dist.tokenHistory:[];
+    const tbody=$("earnTable"); if(!tbody) return;
+    tbody.innerHTML="";
+    h.slice().reverse().filter(x=>x && (/commission/i.test(x.reason||"") || x.type==="credit")).slice(0,50).forEach(x=>{
+      const tr=document.createElement("tr");
+      const when=x.timestamp?new Date(x.timestamp).toLocaleString():"";
+      tr.innerHTML="<td>"+esc(when)+"</td><td>"+esc(x.type)+"</td><td>"+(x.amount||0)+"</td><td>"+esc(x.reason||"")+"</td><td>"+(x.balanceAfter!=null?x.balanceAfter:"")+"</td>";
+      tbody.appendChild(tr);
+    });
+    if($("earnTotal")) $("earnTotal").textContent=String(dist.totalCommission||0);
+    const every=dist.commissionEvery!=null?dist.commissionEvery:3;
+    const give=dist.commissionGive!=null?dist.commissionGive:1;
+    if($("earnRule")) $("earnRule").textContent="Rule: every "+every+" retailer uses → "+give+" token (admin set)";
+  }
+  async function showApp(){
+    $("loginPage").classList.add("hidden");
+    $("app").classList.remove("hidden");
+    dist=await get("distributors/"+distId);
+    if(!dist){ alert("Distributor not found"); return; }
+    allUsers=(await get("users"))||{};
+    const every=dist.commissionEvery!=null?dist.commissionEvery:3;
+    const give=dist.commissionGive!=null?dist.commissionGive:1;
+    $("distTitle").textContent=dist.name||"Distributor";
+    $("tokBadge").textContent="Tokens: "+(dist.tokens||0);
+    $("stTok").textContent=String(dist.tokens||0);
+    $("stComm").textContent=String(dist.totalCommission||0);
+    $("stRet").textContent=String(myRetailers().length);
+    $("stRule").textContent=every+"→"+give;
+    renderRetailers(); fillRetSelects(); renderEarn();
+    const h=Array.isArray(dist.tokenHistory)?dist.tokenHistory:[];
+    $("hist").textContent=h.slice().reverse().map(x=>{
+      const t=x.timestamp?new Date(x.timestamp).toLocaleString():"";
+      return t+" | "+x.type+" "+x.amount+" | "+(x.reason||"")+" | bal "+(x.balanceAfter!=null?x.balanceAfter:"");
+    }).join("\n")||"No history";
+  }
+  if($("retQ")) $("retQ").oninput=()=>renderRetailers();
+  if($("retStatus")) $("retStatus").onchange=()=>renderRetailers();
   $("btnAddRet").onclick = async ()=>{
     const name=$("rName").value.trim();
     const mobile=$("rMobile").value.replace(/\D/g,"").slice(0,10);
@@ -191,9 +282,9 @@
     if(tok>(dist.tokens||0)) return alert("Aapke tokens kam");
     const uid="u_"+mobile;
     const exists=await get("users/"+uid);
-    if(exists) return alert("Already exists");
+    if(exists && exists.status!=="converted_distributor") return alert("Already exists");
     await set("users/"+uid,{
-      name,mobile,password,address:$("rAddr").value.trim(),tokens:tok,status:"active",
+      name:name,mobile:mobile,password:password,address:$("rAddr").value.trim(),tokens:tok,status:"active",
       createdAt:Date.now(),approvedAt:Date.now(),distributorId:distId,
       tokenHistory: tok?[{type:"credit",amount:tok,reason:"Distributor create",timestamp:Date.now(),balanceAfter:tok}]:[],
       totalUsed:0,generatedFarmerIds:{}
@@ -206,12 +297,50 @@
     }
     alert("Retailer created under you");
     $("rName").value=$("rMobile").value=$("rAddr").value="";
-    showApp();
+    await showApp();
   };
-
+  $("btnCd").onclick = async ()=>{
+    const uid=$("cdRet").value; if(!uid) return alert("Select retailer");
+    const type=$("cdType").value;
+    const n=parseInt($("cdQty").value,10)||0; if(n<1) return alert("Qty");
+    const note=($("cdNote").value||"").trim();
+    const u=await get("users/"+uid);
+    dist=await get("distributors/"+distId);
+    if(!u||u.distributorId!==distId) return alert("Not your retailer");
+    if(type==="credit"){
+      if(n>(dist.tokens||0)) return alert("Aapke tokens kam");
+      const ut=(u.tokens||0)+n, dt=(dist.tokens||0)-n;
+      const uh=Array.isArray(u.tokenHistory)?u.tokenHistory:[];
+      const dh=Array.isArray(dist.tokenHistory)?dist.tokenHistory:[];
+      uh.push({type:"credit",amount:n,reason:note||"From distributor",timestamp:Date.now(),balanceAfter:ut});
+      dh.push({type:"debit",amount:n,reason:note||("To retailer "+u.mobile),timestamp:Date.now(),balanceAfter:dt});
+      await update("users/"+uid,{tokens:ut,tokenHistory:uh.slice(-50)});
+      await update("distributors/"+distId,{tokens:dt,tokenHistory:dh.slice(-50)});
+    } else {
+      if(n>(u.tokens||0)) return alert("Retailer tokens kam");
+      const ut=(u.tokens||0)-n, dt=(dist.tokens||0)+n;
+      const uh=Array.isArray(u.tokenHistory)?u.tokenHistory:[];
+      const dh=Array.isArray(dist.tokenHistory)?dist.tokenHistory:[];
+      uh.push({type:"debit",amount:n,reason:note||"To distributor",timestamp:Date.now(),balanceAfter:ut});
+      dh.push({type:"credit",amount:n,reason:note||("From retailer "+u.mobile),timestamp:Date.now(),balanceAfter:dt});
+      await update("users/"+uid,{tokens:ut,tokenHistory:uh.slice(-50)});
+      await update("distributors/"+distId,{tokens:dt,tokenHistory:dh.slice(-50)});
+    }
+    alert("Done"); await showApp();
+  };
+  if($("rhRet")) $("rhRet").onchange = async ()=>{
+    const uid=$("rhRet").value;
+    if(!uid){ $("rhOut").textContent=""; return; }
+    const u=await get("users/"+uid);
+    const h=Array.isArray(u&&u.tokenHistory)?u.tokenHistory:[];
+    $("rhOut").textContent=h.slice().reverse().map(x=>{
+      const t=x.timestamp?new Date(x.timestamp).toLocaleString():"";
+      return t+" | "+x.type+" "+x.amount+" | "+(x.reason||"")+" | bal "+(x.balanceAfter!=null?x.balanceAfter:"");
+    }).join("\n")||"Empty";
+  };
   (async function(){
     const id=sessionStorage.getItem("distId");
-    if(id){ try{ init(); distId=id; dist=await get("distributors/"+id); if(dist) showApp(); }catch(e){} }
+    if(id){ try{ init(); distId=id; dist=await get("distributors/"+id); if(dist) await showApp(); }catch(e){} }
   })();
 })();
 </script>

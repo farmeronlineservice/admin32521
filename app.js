@@ -426,6 +426,20 @@
     return id && allDists[id] ? (allDists[id].name || allDists[id].mobile) : "—";
   }
 
+  function statusPill(st) {
+    const s = st || "";
+    if (s === "active") return '<span class="pill pill-ok">active</span>';
+    if (s === "temp_approved") return '<span class="pill pill-temp">temp_approved</span>';
+    if (s === "pending") return '<span class="pill pill-pend">pending</span>';
+    if (s === "blocked") return '<span class="pill pill-bad">blocked</span>';
+    if (s === "converted_distributor") return '<span class="pill">converted_dist</span>';
+    return '<span class="pill">' + esc(s || "—") + "</span>";
+  }
+  function roleLabel(u) {
+    if (!u) return "retailer";
+    if (u.status === "converted_distributor" || u.role === "distributor") return "distributor";
+    return u.role || "retailer";
+  }
   function renderRetailers() {
     // version filter options
     const verSel = $("retVersionFilter");
@@ -443,14 +457,17 @@
     }
     const q = (($("retSearch") && $("retSearch").value) || "").toLowerCase();
     const st = ($("retStatus") && $("retStatus").value) || "";
+    const roleF = ($("retRoleFilter") && $("retRoleFilter").value) || "";
     const tokF = ($("retTokFilter") && $("retTokFilter").value) || "";
     const autoPayF = ($("retAutoPayFilter") && $("retAutoPayFilter").value) || "";
     const verF = ($("retVersionFilter") && $("retVersionFilter").value) || "";
     const sort = ($("retSort") && $("retSort").value) || "new";
     const retPs = parseInt(($("retPageSize") && $("retPageSize").value) || PAGE.ret, 10) || PAGE.ret;
     PAGE.ret = retPs;
-    let list = Object.entries(allUsers || {}).filter(([, u]) => u && u.status !== "pending");
+    let list = Object.entries(allUsers || {}).filter(([, u]) => u);
     if (st) list = list.filter(([, u]) => u.status === st);
+    if (roleF === "retailer") list = list.filter(([, u]) => (u.role || "retailer") !== "distributor" && u.status !== "converted_distributor");
+    if (roleF === "distributor") list = list.filter(([, u]) => u.role === "distributor" || u.status === "converted_distributor");
     if (tokF === "zero") list = list.filter(([, u]) => !(u.tokens > 0));
     if (tokF === "never") list = list.filter(([, u]) => !(u.totalUsed > 0));
     if (tokF === "has") list = list.filter(([, u]) => (u.tokens || 0) > 0);
@@ -477,20 +494,23 @@
     tbody.innerHTML = "";
     list.forEach(([uid, u]) => {
       const rate = u.tokenCost != null && u.tokenCost !== "" ? u.tokenCost : "def";
-      const pill = u.status === "active" ? "pill-ok" : u.status === "blocked" ? "pill-bad" : "pill-pend";
+      const pill = u.status === "active" ? "pill-ok" : u.status === "blocked" ? "pill-bad" : u.status === "temp_approved" ? "pill-temp" : u.status === "pending" ? "pill-pend" : "pill-pend";
       const tr = document.createElement("tr");
       if (!(u.totalUsed > 0)) tr.className = "row-never";
       else if (!(u.tokens > 0)) tr.className = "row-zero";
       tr.innerHTML = `<td><input type="checkbox" class="ret-cb" data-id="${esc(uid)}"></td>
         <td><b>${esc(u.name)}</b></td><td>${esc(u.mobile)}</td>
         <td class="muted">${esc((u.address || "").slice(0, 24))}</td><td><b>${u.tokens || 0}</b></td><td>${rate}</td>
-        <td><span class="pill ${pill}">${esc(u.status)}</span></td>
+        <td><span class="pill ${pill}">${esc(u.status || "—")}</span></td>
+        <td>${esc(roleLabel(u))}</td>
         <td><code>${esc(u.lastVersion || "—")}</code></td>
         <td>${esc(distName(u.distributorId))}</td>
         <td class="muted">${fmtDate(u.lastSeenAt || u.lastUsed)}</td><td>${u.totalUsed || 0}</td>
         <td><div class="dd"><button type="button" class="dd-btn" data-dd="1">⋮</button>
           <div class="dd-menu">
             <button type="button" data-a="edit" data-id="${esc(uid)}">Edit</button>
+            <button type="button" data-a="setRole" data-id="${esc(uid)}">Change Role</button>
+            <button type="button" data-a="makeDist" data-id="${esc(uid)}">Make Dist</button>
             <button type="button" data-a="tok" data-id="${esc(uid)}">Credit tokens</button>
             <button type="button" data-a="deb" data-id="${esc(uid)}">Debit tokens</button>
             <button type="button" data-a="pass" data-id="${esc(uid)}">Show password</button>
@@ -505,7 +525,7 @@
           </div></div></td>`;
       tbody.appendChild(tr);
     });
-    if (!list.length) tbody.innerHTML = '<tr><td colspan="12" class="muted">No data</td></tr>';
+    if (!list.length) tbody.innerHTML = '<tr><td colspan="13" class="muted">No data</td></tr>';
     tbody.onclick = retailerActions;
   }
 
@@ -538,6 +558,7 @@
       $("edRate").value = u.tokenCost != null ? u.tokenCost : "";
       $("edDist").value = u.distributorId || "";
       $("edStatus").value = u.status || "active";
+      if ($("edRole")) $("edRole").value = roleLabel(u);
       $("edRefillOff").checked = !!u.walletRefillDisabled;
       $("modalEdit").classList.remove("hidden");
       return;
@@ -585,7 +606,7 @@
     await loadAll(true);
   }
 
-  ["retSearch", "retStatus", "retTokFilter", "retAutoPayFilter", "retVersionFilter", "retSort", "retPageSize"].forEach((id) => {
+  ["retSearch", "retStatus", "retRoleFilter", "retTokFilter", "retAutoPayFilter", "retVersionFilter", "retSort", "retPageSize"].forEach((id) => {
     if ($(id)) $(id).oninput = $(id).onchange = () => { pageState.ret = 1; renderRetailers(); };
   });
 
@@ -712,6 +733,29 @@
       const rid = b.dataset.id;
       const r = allTokenReqs[rid];
       if (!r) return;
+      if (b.dataset.a === "setRole") {
+        const uid = b.dataset.id || b.dataset.uid;
+        const u = allUsers[uid];
+        if (!u) return;
+        const cur = roleLabel(u);
+        const nr = prompt("Role set karein:\n- retailer\n- distributor\n\nCurrent: " + cur, cur);
+        if (!nr) return;
+        const role = String(nr).trim().toLowerCase();
+        if (role === "distributor") {
+          await convertRetailerToDistributor(uid);
+        } else if (role === "retailer") {
+          await fbUpdate("users/" + uid, { role: "retailer", status: u.status === "converted_distributor" ? "active" : (u.status || "active") });
+          toast("Role set: retailer");
+          await loadAll(true);
+        } else {
+          alert("Sirf retailer ya distributor");
+        }
+        return;
+      }
+      if (b.dataset.a === "makeDist") {
+        await convertRetailerToDistributor(b.dataset.id || b.dataset.uid);
+        return;
+      }
       if (b.dataset.a === "edit") {
         $("teId").value = rid;
         $("teQty").value = r.amount || 0;
@@ -744,6 +788,30 @@
     pageState.tok = 1; renderTokens();
   };
 
+
+  async function convertRetailerToDistributor(uid) {
+    const u = allUsers[uid];
+    if (!u) return alert("Retailer not found");
+    if (!confirm((u.name || uid) + " ko Distributor banaein?\nPurana retailer login band / convert ho sakta hai.")) return;
+    const mob = String(u.mobile || "").replace(/\D/g, "").slice(-10);
+    if (mob.length < 10) return alert("Invalid mobile");
+    const did = "d_" + mob;
+    if (allDists[did]) return alert("Is mobile ka distributor already hai");
+    const every = (allSettings && allSettings.distCommissionEvery) || 3;
+    const give = (allSettings && allSettings.distCommissionGive) != null ? allSettings.distCommissionGive : 1;
+    await fbSet("distributors/" + did, {
+      name: u.name || "", mobile: mob, password: u.password || mob,
+      tokens: u.tokens || 0, totalCommission: 0, status: "active",
+      createdAt: Date.now(), tokenHistory: Array.isArray(u.tokenHistory) ? u.tokenHistory.slice(-20) : [],
+      commissionEvery: every, commissionGive: give,
+      convertedFrom: uid
+    });
+    // deactivate retailer account (keep record)
+    await fbUpdate("users/" + uid, { status: "converted_distributor", distributorId: null, tokens: 0 });
+    toast("Distributor created: " + did + " (comm every " + every + " → " + give + ")");
+    await loadAll(true);
+  }
+
   function renderDists() {
     const tbody = $("distTable");
     if (!tbody) return;
@@ -751,13 +819,19 @@
     Object.entries(allDists || {}).forEach(([did, d]) => {
       if (!d) return;
       const count = Object.values(allUsers || {}).filter((u) => u && u.distributorId === did).length;
+      const every = d.commissionEvery != null ? d.commissionEvery : ((allSettings && allSettings.distCommissionEvery) || 3);
+      const give = d.commissionGive != null ? d.commissionGive : ((allSettings && allSettings.distCommissionGive) != null ? allSettings.distCommissionGive : 1);
       const tr = document.createElement("tr");
       tr.innerHTML = `<td>${esc(d.name)}</td><td>${esc(d.mobile)}</td><td><b>${d.tokens || 0}</b></td>
-        <td>${d.totalCommission || 0}</td><td>${count}</td><td>${esc(d.status || "active")}</td>
+        <td>${d.totalCommission || 0}</td><td>${count}</td>
+        <td class="muted">Every <b>${every}</b> → <b>${give}</b></td>
+        <td>${esc(d.status || "active")}</td>
         <td>
           <button class="btn btn-sm" data-a="add" data-id="${esc(did)}">+Tok</button>
           <button class="btn btn-sm" data-a="sub" data-id="${esc(did)}">−Tok</button>
+          <button class="btn btn-sm" data-a="comm" data-id="${esc(did)}">Comm</button>
           <button class="btn btn-sm" data-a="pass" data-id="${esc(did)}">Pass</button>
+          <button class="btn btn-sm" data-a="toRet" data-id="${esc(did)}">→ Retailer</button>
           <button class="btn btn-sm btn-danger" data-a="block" data-id="${esc(did)}">${d.status === "blocked" ? "Unblock" : "Block"}</button>
         </td>`;
       tbody.appendChild(tr);
@@ -802,7 +876,7 @@
     const password = $("dPass").value;
     if (!name || mobile.length < 10 || !password) return alert("Fill all");
     const id = "d_" + mobile;
-    await fbSet("distributors/" + id, { name, mobile, password, tokens: 0, totalCommission: 0, status: "active", createdAt: Date.now(), tokenHistory: [] });
+    await fbSet("distributors/" + id, { name, mobile, password, tokens: 0, totalCommission: 0, status: "active", createdAt: Date.now(), tokenHistory: [], commissionEvery: (allSettings && allSettings.distCommissionEvery) || 3, commissionGive: (allSettings && allSettings.distCommissionGive) != null ? allSettings.distCommissionGive : 1 });
     alert("Created");
     await loadAll(true);
   };
@@ -1038,7 +1112,7 @@
     setv("setFreeGen", s.freeGenerateEnabled ? "1" : "0");
     setv("setInactiveDays", s.inactiveDays || 7);
     setv("setSound", s.pendingSoundEnabled === false ? "0" : "1");
-    setv("setDistEvery", s.distCommissionEvery || 2);
+    setv("setDistEvery", s.distCommissionEvery != null ? s.distCommissionEvery : 3);
     setv("setDistGive", s.distCommissionGive != null ? s.distCommissionGive : 1);
     setv("setWa", s.whatsappNumber || "");
     setv("setWaGroup", s.waGroupLink || "");
@@ -1061,7 +1135,7 @@
     alert("Saved"); await loadAll(true);
   };
   if ($("btnSaveDistComm")) $("btnSaveDistComm").onclick = async () => {
-    await fbUpdate("settings", { distCommissionEvery: parseInt($("setDistEvery").value, 10) || 2, distCommissionGive: parseInt($("setDistGive").value, 10) || 0 });
+    await fbUpdate("settings", { distCommissionEvery: parseInt($("setDistEvery").value, 10) || 3, distCommissionGive: parseInt($("setDistGive").value, 10) || 0 });
     alert("Saved"); await loadAll(true);
   };
   if ($("btnSaveSupport")) $("btnSaveSupport").onclick = async () => {
@@ -1193,7 +1267,8 @@
     await fbUpdate("users/" + id, {
       name: $("edName").value.trim(), mobile: $("edMobile").value.trim(), password: $("edPass").value,
       address: $("edAddr").value.trim(), tokenCost: rate === "" ? null : parseInt(rate, 10),
-      distributorId: $("edDist").value.trim() || null, status: $("edStatus").value, walletRefillDisabled: $("edRefillOff").checked
+      distributorId: $("edDist").value.trim() || null, status: $("edStatus").value, walletRefillDisabled: $("edRefillOff").checked,
+        role: ($("edRole") && $("edRole").value) || "retailer"
     });
     $("modalEdit").classList.add("hidden");
     await loadAll(true);

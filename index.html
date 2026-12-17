@@ -126,7 +126,19 @@ audio#pendingAudio{display:none}
     <section id="tab-retailers" class="tab hidden">
       <div class="toolbar">
         <input type="search" id="retSearch" placeholder="Search…">
-        <select id="retStatus"><option value="">All status</option><option value="active">Active</option><option value="blocked">Blocked</option></select>
+        <select id="retStatus">
+          <option value="">All status</option>
+          <option value="active">Active</option>
+          <option value="temp_approved">Temp Approve</option>
+          <option value="pending">Pending</option>
+          <option value="blocked">Blocked / Inactive</option>
+          <option value="converted_distributor">Converted Dist</option>
+        </select>
+        <select id="retRoleFilter">
+          <option value="">All roles</option>
+          <option value="retailer">Retailer</option>
+          <option value="distributor">Distributor</option>
+        </select>
         <select id="retTokFilter"><option value="">All tokens</option><option value="zero">0 tokens (blue)</option><option value="never">Never used (red)</option><option value="has">Has tokens</option></select>
         <select id="retAutoPayFilter"><option value="">Auto Pay: All</option><option value="on">Auto Pay ON</option><option value="off">Auto Pay OFF</option></select>
         <select id="retVersionFilter"><option value="">All versions</option></select>
@@ -154,7 +166,7 @@ audio#pendingAudio{display:none}
       <div class="pager" id="retPager"></div>
       <div class="card table-wrap">
         <table>
-          <thead><tr><th></th><th>Name</th><th>Mobile</th><th>Address</th><th>Tokens</th><th>Rate</th><th>Status</th><th>Ver</th><th>Dist</th><th>Last Seen</th><th>Used</th><th></th></tr></thead>
+          <thead><tr><th></th><th>Name</th><th>Mobile</th><th>Address</th><th>Tokens</th><th>Rate</th><th>Status</th><th>Role</th><th>Ver</th><th>Dist</th><th>Last Seen</th><th>Used</th><th></th></tr></thead>
           <tbody id="retTable"></tbody>
         </table>
       </div>
@@ -265,6 +277,7 @@ audio#pendingAudio{display:none}
         </div>
         <div class="card">
           <h3>Map retailer → Distributor</h3>
+          <p class="muted" style="font-size:12px">Retailer list ke Actions se bhi <b>Make Distributor</b> / map kar sakte hain. Har distributor ki alag commission rule set kar sakte hain (default 3 use = 1 token).</p>
           <label>Retailer mobile</label><input id="mapRetMobile">
           <label>Distributor</label><select id="mapDist"><option value="">—</option></select>
           <button class="btn btn-primary" id="btnMap">Save</button>
@@ -292,7 +305,7 @@ audio#pendingAudio{display:none}
         </div>
         <div class="card">
           <h3>Distributor Commission</h3>
-          <label>Every N uses</label><input type="number" id="setDistEvery" value="2">
+          <label>Every N uses (default)</label><input type="number" id="setDistEvery" value="3" min="1">
           <label>Give tokens</label><input type="number" id="setDistGive" value="1">
           <button class="btn btn-primary" id="btnSaveDistComm">Save</button>
         </div>
@@ -359,7 +372,17 @@ audio#pendingAudio{display:none}
     <label>Rate</label><input id="edRate" type="number">
     <label>Distributor ID</label><input id="edDist">
     <label>Status</label>
-    <select id="edStatus"><option value="active">active</option><option value="blocked">blocked</option><option value="temp_approved">temp_approved</option></select>
+    <select id="edStatus">
+          <option value="active">Active</option>
+          <option value="temp_approved">Temp Approve</option>
+          <option value="pending">Pending</option>
+          <option value="blocked">Blocked</option>
+        </select>
+        <label>Role</label>
+        <select id="edRole">
+          <option value="retailer">Retailer</option>
+          <option value="distributor">Distributor</option>
+        </select>
     <label><input type="checkbox" id="edRefillOff"> Wallet refill disabled</label>
     <div style="margin-top:12px;display:flex;gap:8px">
       <button class="btn btn-primary" id="btnSaveEdit">Save</button>
