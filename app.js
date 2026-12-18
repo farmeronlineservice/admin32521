@@ -63,6 +63,63 @@
     if (btn) { btn.disabled = false; btn.textContent = "Generate"; }
   }
 
+  function renderLogs() {
+    const tbody = $("logTable");
+    if (!tbody) return;
+    const q = (($("logSearch") && $("logSearch").value) || "").toLowerCase().trim();
+    const sort = ($("logSort") && $("logSort").value) || "new";
+    const logPs = parseInt(($("logPageSize") && $("logPageSize").value) || PAGE.log, 10) || PAGE.log || 10;
+    PAGE.log = logPs;
+    let list = Object.entries(allLogs || {}).map(([k, v]) => ({
+      id: k,
+      ...(v || {}),
+      timestamp: Number((v && (v.timestamp || v.createdAt)) || 0)
+    })).filter((x) => x.timestamp || x.userName || x.farmerId || x.name);
+    if (q) {
+      list = list.filter((x) => {
+        const hay = [
+          x.userName, x.userMobile, x.name, x.farmerId, x.cscUserId,
+          x.village, x.taluka, x.district, x.state, x.pincode || x.pin
+        ].map((s) => String(s || "").toLowerCase()).join(" ");
+        return hay.includes(q);
+      });
+    }
+    list.sort((a, b) => sort === "old" ? (a.timestamp || 0) - (b.timestamp || 0) : (b.timestamp || 0) - (a.timestamp || 0));
+    const total = list.length;
+    renderPager("logPager", pageState.log || 1, total, PAGE.log, (np) => { pageState.log = np; renderLogs(); });
+    const pages = Math.max(1, Math.ceil(total / PAGE.log) || 1);
+    pageState.log = Math.min(pageState.log || 1, pages);
+    list = list.slice(((pageState.log || 1) - 1) * PAGE.log, (pageState.log || 1) * PAGE.log);
+    tbody.innerHTML = "";
+    list.forEach((x) => {
+      const place = [x.village, x.taluka, x.district, x.state, x.pincode || x.pin].filter(Boolean).join(", ");
+      const tr = document.createElement("tr");
+      tr.innerHTML = `<td class="muted">${fmtDate(x.timestamp)}</td>
+        <td>${esc(x.userName || "—")} <span class="muted">${esc(x.userMobile || "")}</span></td>
+        <td>${esc(x.name || "—")} <code>${esc(x.farmerId || "")}</code></td>
+        <td><code>${esc(x.cscUserId || "—")}</code></td>
+        <td class="muted">${esc(place)}</td>
+        <td>${x.tokensLeft ?? "—"}</td>
+        <td>${x.costCharged ?? "—"}</td>
+        <td><button class="btn btn-sm btn-danger" data-lid="${esc(x.id)}">Del</button></td>`;
+      tbody.appendChild(tr);
+    });
+    if (!list.length) {
+      tbody.innerHTML = '<tr><td colspan="8" class="muted">No logs — date select karke Generate dabayein</td></tr>';
+    }
+    tbody.onclick = async (e) => {
+      const b = e.target.closest("button[data-lid]");
+      if (!b || !confirm("Delete this log?")) return;
+      try {
+        await fbSet("usage_logs/" + b.dataset.lid, null);
+        if (allLogs && allLogs[b.dataset.lid]) delete allLogs[b.dataset.lid];
+        renderLogs();
+        toast("Log deleted");
+      } catch (err) {
+        alert(err.message || err);
+      }
+    };
+  }
 
   const $ = (id) => document.getElementById(id);
   const setText = (id, val) => { const el = $(id); if (el) el.textContent = val; };
@@ -1572,6 +1629,40 @@
 
   // --- Modal Save / Close / Logs Generate ---
   if ($("btnLogGenerate")) $("btnLogGenerate").onclick = () => loadLogsByDate();
+  if ($("logSearch")) $("logSearch").oninput = () => { pageState.log = 1; if (window._logsLoadedOnce) renderLogs(); };
+  if ($("logSort")) $("logSort").onchange = () => { pageState.log = 1; if (window._logsLoadedOnce) renderLogs(); };
+  if ($("logPageSize")) $("logPageSize").onchange = () => { pageState.log = 1; if (window._logsLoadedOnce) renderLogs(); };
+  if ($("btnExportLogs")) $("btnExportLogs").onclick = () => {
+    const list = Object.entries(allLogs || {}).map(([id, v]) => ({ id, ...(v || {}) }));
+    if (!list.length) return alert("Pehle Generate karke logs load karein");
+    const header = ["id","time","userName","userMobile","farmerName","farmerId","cscUserId","village","taluka","district","state","pincode","tokensLeft","costCharged"];
+    const rows = list.map((x) => [x.id, x.timestamp||x.createdAt||"", x.userName||"", x.userMobile||"", x.name||"", x.farmerId||"", x.cscUserId||"", x.village||"", x.taluka||"", x.district||"", x.state||"", x.pincode||x.pin||"", x.tokensLeft??"", x.costCharged??""]);
+    const csv = [header].concat(rows).map((row) => row.map((c) => { const s=String(c??""); return /[",\n]/.test(s) ? '"'+s.replace(/"/g,'""')+'"' : s; }).join(",")).join("\n");
+    const a = document.createElement("a");
+    a.href = URL.createObjectURL(new Blob([csv], { type: "text/csv;charset=utf-8" }));
+    a.download = "usage-logs-export.csv";
+    a.click();
+    toast("Exported " + list.length + " logs");
+  };
+  if ($("btnClearLogs")) $("btnClearLogs").onclick = async () => {
+    if (!confirm("Delete ALL usage logs from database?")) return;
+    await fbSet("usage_logs", null);
+    allLogs = {};
+    window._logsLoadedOnce = false;
+    renderLogs();
+    if ($("logHint")) $("logHint").textContent = "All logs deleted";
+    toast("All logs cleared");
+  };
+  if ($("btnExportUsers2")) $("btnExportUsers2").onclick = () => {
+    const list = Object.entries(allUsers || {}).map(([id, u]) => ({ id, ...(u || {}) }));
+    const header = ["id","name","mobile","status","tokens","totalUsed","distributorId","role","address"];
+    const rows = list.map((u) => [u.id, u.name||"", u.mobile||"", u.status||"", u.tokens||0, u.totalUsed||0, u.distributorId||"", u.role||"", u.address||""]);
+    const csv = [header].concat(rows).map((row) => row.map((c) => { const s=String(c??""); return /[",\n]/.test(s) ? '"'+s.replace(/"/g,'""')+'"' : s; }).join(",")).join("\n");
+    const a = document.createElement("a");
+    a.href = URL.createObjectURL(new Blob([csv], { type: "text/csv;charset=utf-8" }));
+    a.download = "users-export.csv";
+    a.click();
+  };
   if ($("btnExportTok")) $("btnExportTok").onclick = () => exportTokenReqs();
   if ($("passFilter")) $("passFilter").onchange = () => { pageState.pass = 1; renderPass(); };
   if ($("btnCloseEdit")) $("btnCloseEdit").onclick = () => { if ($("modalEdit")) $("modalEdit").classList.add("hidden"); };
