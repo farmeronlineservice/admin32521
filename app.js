@@ -377,7 +377,7 @@
     }
     if (tab === "passreq") renderPass();
     if (tab === "wallet") renderWallet();
-    if (tab === "adduser") fillDistSelects();
+    if (tab === "adduser" || tab === "retailers" || tab === "distributors") fillDistSelects();
     if (tab === "settings") fillSettings();
   }
 
@@ -683,7 +683,7 @@
 
 
   let _actState = null;
-  function openActionModal(title, sub, bodyHtml, onOk) {
+  function openActionModal(title, sub, bodyHtml, onOk, afterOpen) {
     _actState = { onOk };
     const m = $("modalAction");
     if (!m) { return Promise.resolve(null); }
@@ -691,9 +691,46 @@
     if ($("actSub")) $("actSub").textContent = sub || "";
     if ($("actBody")) $("actBody").innerHTML = bodyHtml || "";
     m.classList.remove("hidden");
-    return new Promise((resolve) => {
+    const p = new Promise((resolve) => {
       _actState.resolve = resolve;
       _actState.onOk = onOk;
+    });
+    try { if (typeof afterOpen === "function") setTimeout(afterOpen, 0); } catch (e) {}
+    return p;
+  }
+  function toast(msg) {
+    try {
+      let el = $("adminToast");
+      if (!el) {
+        el = document.createElement("div");
+        el.id = "adminToast";
+        el.style.cssText = "position:fixed;bottom:18px;right:18px;z-index:9999;background:#064e3b;color:#6ee7b7;padding:10px 14px;border-radius:10px;font-size:13px;box-shadow:0 8px 24px rgba(0,0,0,.35);max-width:320px";
+        document.body.appendChild(el);
+      }
+      el.textContent = String(msg || "");
+      el.style.display = "block";
+      clearTimeout(toast._t);
+      toast._t = setTimeout(() => { el.style.display = "none"; }, 2500);
+    } catch (e) { try { console.log(msg); } catch (e2) {} }
+  }
+  function fillDistSelects(selected) {
+    const opts = ['<option value="">— No distributor —</option>'];
+    Object.entries(allDists || {}).forEach(([did, d]) => {
+      if (!d) return;
+      const label = (d.name || did) + " (" + (d.mobile || "") + ")";
+      const sel = selected && selected === did ? " selected" : "";
+      opts.push('<option value="' + esc(did) + '"' + sel + ">" + esc(label) + "</option>");
+    });
+    const html = opts.join("");
+    ["edDist", "arDist", "mapDist"].forEach((id) => {
+      const el = $(id);
+      if (!el) return;
+      const prev = el.tagName === "SELECT" ? el.value : (selected || "");
+      if (el.tagName === "SELECT") {
+        el.innerHTML = html;
+        if (selected) el.value = selected;
+        else if (prev) el.value = prev;
+      }
     });
   }
   function closeActionModal(result) {
@@ -770,7 +807,8 @@
       $("edPass").value = u.password || "";
       $("edAddr").value = u.address || "";
       $("edRate").value = u.tokenCost != null ? u.tokenCost : "";
-      $("edDist").value = u.distributorId || "";
+      fillDistSelects(u.distributorId || "");
+      if ($("edDist")) $("edDist").value = u.distributorId || "";
       $("edStatus").value = u.status || "active";
       if ($("edRole")) $("edRole").value = roleLabel(u);
       $("edRefillOff").checked = !!u.walletRefillDisabled;
@@ -1146,28 +1184,14 @@
       tbody.appendChild(tr);
     });
     tbody.onclick = async (e) => {
-      const b = e.target.closest("button");
+      const b = e.target.closest("button[data-a]");
       if (!b) return;
       const id = b.dataset.id;
       const d = allDists[id];
       if (!d) return;
-      if (b.dataset.a === "add") {
-        const qty = parseInt(prompt("Add tokens:", "10") || "0", 10);
-        if (!qty) return;
-        const rate = parseFloat(prompt("Amount ₹ (optional income note, 0=skip):", "0") || "0") || 0;
-        const tokens = (d.tokens || 0) + qty;
-        const h = Array.isArray(d.tokenHistory) ? d.tokenHistory.slice() : [];
-        h.push({ type: "credit", amount: qty, reason: "Admin add", rate, timestamp: Date.now(), balanceAfter: tokens });
-        await fbUpdate("distributors/" + id, { tokens, tokenHistory: h.slice(-50) });
-        if (rate > 0) await fbSet("admin_income/inc_" + Date.now(), { amount: rate, type: "dist_topup", userId: id, timestamp: Date.now() });
-      } else if (b.dataset.a === "sub") {
-        const qty = parseInt(prompt("Debit tokens:", "1") || "0", 10);
-        if (!qty || (d.tokens || 0) < qty) return alert("Invalid");
-        const tokens = (d.tokens || 0) - qty;
-        const h = Array.isArray(d.tokenHistory) ? d.tokenHistory.slice() : [];
-        h.push({ type: "debit", amount: qty, reason: "Admin debit", timestamp: Date.now(), balanceAfter: tokens });
-        await fbUpdate("distributors/" + id, { tokens, tokenHistory: h.slice(-50) });
-      } else if (b.dataset.a === "map") {
+      const act = b.dataset.a;
+
+      if (act === "map") {
         const choices = Object.entries(allUsers || {})
           .filter(([, u]) => u && u.status !== "converted_distributor")
           .map(([uid, u]) => ({
@@ -1181,64 +1205,82 @@
         if (!choices.length) return alert("Koi retailer nahi");
         let selectedUid = "";
         const body = `
-          <label>Search retailer</label>
-          <input id="mapSearch" placeholder="Name / mobile..." style="width:100%;margin-bottom:8px">
+          <label>Search name / mobile</label>
+          <input id="mapSearch" placeholder="Type name or mobile..." autocomplete="off" style="width:100%;margin-bottom:8px">
           <div class="act-list" id="mapList"></div>
-          <p class="muted" id="mapSel" style="margin-top:8px;font-size:12px">Select a retailer</p>`;
-        const renderList = (q) => {
+          <p class="muted" id="mapSel" style="margin-top:8px;font-size:12px">Select a retailer from list</p>`;
+        function renderList(q) {
           const list = $("mapList"); if (!list) return;
-          const qq = String(q || "").toLowerCase();
+          const qq = String(q || "").toLowerCase().replace(/\s+/g, "");
           list.innerHTML = "";
-          const filtered = choices.filter((c) => !qq || (c.name + " " + c.mobile).toLowerCase().includes(qq));
-          filtered.slice(0, 200).forEach((c) => {
+          const filtered = choices.filter((c) => {
+            if (!qq) return true;
+            const hay = (c.name + " " + c.mobile + " " + c.uid).toLowerCase().replace(/\s+/g, "");
+            return hay.includes(qq) || c.mobile.includes(qq);
+          });
+          filtered.slice(0, 300).forEach((c) => {
             const btn = document.createElement("button");
             btn.type = "button";
-            btn.innerHTML = "<b>" + esc(c.name) + "</b> · " + esc(c.mobile) + " · tok " + c.tokens + " · dist: " + esc(c.dist);
-            btn.onclick = () => {
+            btn.innerHTML = "<b>" + esc(c.name || "—") + "</b> · " + esc(c.mobile) + " · tok " + c.tokens + " · dist: " + esc(c.dist);
+            btn.addEventListener("click", () => {
               selectedUid = c.uid;
               list.querySelectorAll("button").forEach((x) => x.classList.remove("active"));
               btn.classList.add("active");
-              if ($("mapSel")) $("mapSel").textContent = "Selected: " + c.name + " (" + c.mobile + ")";
-            };
+              if ($("mapSel")) $("mapSel").textContent = "Selected: " + (c.name || "") + " (" + c.mobile + ")";
+            });
             list.appendChild(btn);
           });
           if (!filtered.length) list.innerHTML = "<div class='muted' style='padding:12px'>No match</div>";
-        };
-        await openActionModal("Map retailer under distributor", (d.name || id) + " · search & select", body, async () => {
-          if (!selectedUid) { alert("Retailer select karein"); return false; }
-          await fbUpdate("users/" + selectedUid, { distributorId: id });
-          toast("Retailer mapped");
-          await loadAll(true);
-          return true;
-        });
-        renderList("");
-        if ($("mapSearch")) $("mapSearch").oninput = () => renderList($("mapSearch").value);
+        }
+        await openActionModal(
+          "Map retailer under distributor",
+          (d.name || id) + " · search & select",
+          body,
+          async () => {
+            if (!selectedUid) { alert("Retailer select karein"); return false; }
+            await fbUpdate("users/" + selectedUid, { distributorId: id });
+            toast("Retailer mapped");
+            await loadAll(true);
+            return true;
+          },
+          () => {
+            renderList("");
+            const inp = $("mapSearch");
+            if (inp) {
+              inp.focus();
+              inp.oninput = () => renderList(inp.value);
+            }
+          }
+        );
         return;
-      } else if (b.dataset.a === "comm") {
+      }
+
+      if (act === "comm") {
         const every0 = d.commissionEvery != null ? d.commissionEvery : ((settings && settings.distCommissionEvery) || 3);
         const give0 = d.commissionGive != null ? d.commissionGive : ((settings && settings.distCommissionGive) != null ? settings.distCommissionGive : 1);
         const body = `
           <label>Every N uses</label>
           <input type="number" id="commEvery" value="${every0}" min="1">
           <label>Give tokens</label>
-          <input type="number" id="commGive" value="${give0}" min="0">
-          <p class="muted" style="font-size:12px;margin-top:8px">Example: Every 3 → 1 = retailer 3 cards par distributor ko 1 token</p>`;
+          <input type="number" id="commGive" value="${give0}" min="0">`;
         await openActionModal("Distributor commission", d.name || id, body, async () => {
           const every = parseInt(($("commEvery") && $("commEvery").value) || "0", 10);
           const give = parseInt(($("commGive") && $("commGive").value) || "0", 10);
           if (!every || every < 1) { alert("Every N invalid"); return false; }
           if (isNaN(give) || give < 0) { alert("Give invalid"); return false; }
           await fbUpdate("distributors/" + id, { commissionEvery: every, commissionGive: give });
-          toast("Commission saved: every " + every + " → " + give);
+          toast("Commission saved");
           await loadAll(true);
           return true;
         });
         return;
-      } else if (b.dataset.a === "add") {
+      }
+
+      if (act === "add") {
         const body = `
           <label>Add tokens</label>
           <input type="number" id="dwQty" value="10" min="1">
-          <label>Amount ₹ (income note, 0=skip)</label>
+          <label>Amount ₹ (income, 0=skip)</label>
           <input type="number" id="dwRate" value="0" min="0">`;
         await openActionModal("Add distributor tokens", d.name || id, body, async () => {
           const qty = parseInt(($("dwQty") && $("dwQty").value) || "0", 10);
@@ -1254,7 +1296,9 @@
           return true;
         });
         return;
-      } else if (b.dataset.a === "sub") {
+      }
+
+      if (act === "sub") {
         const body = `
           <label>Debit tokens</label>
           <input type="number" id="dwQty" value="1" min="1">
@@ -1271,9 +1315,10 @@
           return true;
         });
         return;
-      } else if (b.dataset.a === "pass") {
-        const body = `<label>New password</label><input id="dwPass" value="${esc(d.password || "")}">
-          <p class="muted" style="font-size:12px">Linked retailer password bhi update hoga</p>`;
+      }
+
+      if (act === "pass") {
+        const body = `<label>New password</label><input id="dwPass" value="${esc(d.password || "")}">`;
         await openActionModal("Distributor password", d.name || id, body, async () => {
           const np = ($("dwPass") && $("dwPass").value) || "";
           if (!String(np)) { alert("Password"); return false; }
@@ -1285,8 +1330,10 @@
           return true;
         });
         return;
-      } else if (b.dataset.a === "toRet") {
-        if (!confirm("Is distributor ko Retailer-only bana dein? Distributor record soft-remove / user active.")) return;
+      }
+
+      if (act === "toRet") {
+        if (!confirm("Distributor ko Retailer-only banayein?")) return;
         const mob = String(d.mobile || "").replace(/\D/g, "").slice(-10);
         const uid = d.linkedUserId || ("u_" + mob);
         if (allUsers[uid]) {
@@ -1299,13 +1346,19 @@
           });
         }
         await fbSet("distributors/" + id, null);
-        toast("Converted to retailer-only");
-      } else if (b.dataset.a === "block") {
-        await fbUpdate("distributors/" + id, { status: d.status === "blocked" ? "active" : "blocked" });
+        toast("Converted to retailer");
+        await loadAll(true);
+        return;
       }
-      await loadAll(true);
+
+      if (act === "block") {
+        await fbUpdate("distributors/" + id, { status: d.status === "blocked" ? "active" : "blocked" });
+        await loadAll(true);
+      }
     };
   }
+
+
 
   // --- Bulk delete selected retailers ---
   if ($("btnBulkDelete")) $("btnBulkDelete").onclick = async () => {
@@ -1370,6 +1423,73 @@
   // logs: loadLogsByDate() defined at top
 
 
-  // freeTokensOnTempApprove in settings save/load if fields exist
-  // (settings render elsewhere — patch settings object default)
+
+  // --- Modal Save / Close / Logs Generate ---
+  if ($("btnLogGenerate")) $("btnLogGenerate").onclick = () => loadLogsByDate();
+  if ($("btnCloseEdit")) $("btnCloseEdit").onclick = () => { if ($("modalEdit")) $("modalEdit").classList.add("hidden"); };
+  if ($("btnCloseStmt")) $("btnCloseStmt").onclick = () => { if ($("modalStmt")) $("modalStmt").classList.add("hidden"); };
+  if ($("btnCloseTokEdit")) $("btnCloseTokEdit").onclick = () => { if ($("modalTokEdit")) $("modalTokEdit").classList.add("hidden"); };
+  if ($("btnPrintStmt")) $("btnPrintStmt").onclick = () => {
+    try {
+      const w = window.open("", "_blank");
+      w.document.write("<html><head><title>Statement</title></head><body>" + (($("stmtBody") && $("stmtBody").innerHTML) || "") + "</body></html>");
+      w.document.close();
+      w.focus();
+      w.print();
+    } catch (e) { alert(e.message || e); }
+  };
+  if ($("btnSaveEdit")) $("btnSaveEdit").onclick = async () => {
+    try {
+      const uid = ($("edId") && $("edId").value) || "";
+      if (!uid) return alert("No user id");
+      const rateRaw = ($("edRate") && $("edRate").value) || "";
+      const role = ($("edRole") && $("edRole").value) || "retailer";
+      const patch = {
+        name: (($("edName") && $("edName").value) || "").trim(),
+        mobile: (($("edMobile") && $("edMobile").value) || "").replace(/\D/g, "").slice(-10),
+        password: ($("edPass") && $("edPass").value) || "",
+        address: (($("edAddr") && $("edAddr").value) || "").trim(),
+        tokenCost: String(rateRaw).trim() === "" ? null : parseInt(rateRaw, 10),
+        distributorId: ($("edDist") && $("edDist").value) || null,
+        status: ($("edStatus") && $("edStatus").value) || "active",
+        walletRefillDisabled: !!($("edRefillOff") && $("edRefillOff").checked),
+        role: role === "dist_retailer" || role === "distributor" ? role : "retailer"
+      };
+      await fbUpdate("users/" + uid, patch);
+      if (role === "dist_retailer") {
+        await convertRetailerToDistributor(uid, "dual");
+      } else if (role === "distributor") {
+        await convertRetailerToDistributor(uid, "dist_only");
+      }
+      if ($("modalEdit")) $("modalEdit").classList.add("hidden");
+      toast("Retailer saved");
+      await loadAll(true);
+    } catch (e) {
+      alert(e.message || String(e));
+    }
+  };
+  if ($("btnSaveTokEdit")) $("btnSaveTokEdit").onclick = async () => {
+    try {
+      const rid = ($("teId") && $("teId").value) || "";
+      if (!rid) return;
+      await fbUpdate("token_requests/" + rid, {
+        amount: parseInt(($("teQty") && $("teQty").value) || "0", 10) || 0,
+        totalAmount: parseFloat(($("teAmt") && $("teAmt").value) || "0") || 0,
+        utr: (($("teUtr") && $("teUtr").value) || "").trim(),
+        status: ($("teStatus") && $("teStatus").value) || "pending"
+      });
+      if ($("modalTokEdit")) $("modalTokEdit").classList.add("hidden");
+      toast("Token request saved");
+      await loadAll(true);
+    } catch (e) { alert(e.message || e); }
+  };
+  // Close modals on backdrop click
+  ["modalEdit", "modalStmt", "modalTokEdit"].forEach((mid) => {
+    const m = $(mid);
+    if (!m || m._backdropBound) return;
+    m._backdropBound = true;
+    m.addEventListener("click", (e) => { if (e.target === m) m.classList.add("hidden"); });
+  });
+
+
 })();

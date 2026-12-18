@@ -23,7 +23,12 @@
 .pager button{padding:6px 12px}
 .modal{position:fixed;inset:0;background:rgba(0,0,0,.65);display:flex;align-items:center;justify-content:center;z-index:1000;padding:16px}
 .modal.hidden{display:none!important}
-.modal-box{background:var(--panel);border:1px solid var(--line);border-radius:12px;padding:20px;width:100%;max-width:440px;max-height:90vh;overflow:auto}
+.modal-box{background:var(--panel);border:1px solid var(--line);border-radius:12px;padding:16px 18px;width:100%;max-width:480px;max-height:85vh;overflow:auto}
+.modal-box label{display:block;margin:8px 0 4px;font-size:12px;color:var(--muted)}
+.modal-box input,.modal-box select,textarea{width:100%;box-sizing:border-box}
+.modal-box h3{margin:0 0 8px;font-size:16px}
+#modalAction .modal-box{max-width:560px}
+#modalAction .act-list{max-height:220px}
 .app.sidebar-collapsed .sidebar{width:0;min-width:0;padding:0;overflow:hidden;border:0}
 .app.sidebar-collapsed .main{margin-left:0;width:100%}
 #btnSideToggle{margin-right:8px}
@@ -371,7 +376,7 @@ audio#pendingAudio{display:none}
     <label>Password</label><input id="edPass">
     <label>Address</label><input id="edAddr">
     <label>Rate</label><input id="edRate" type="number">
-    <label>Distributor ID</label><input id="edDist">
+    <label>Distributor</label><select id="edDist"><option value="">— No distributor —</option></select>
     <label>Status</label>
     <select id="edStatus">
           <option value="active">Active</option>
