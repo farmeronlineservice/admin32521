@@ -996,6 +996,84 @@
     await fbUpdate("users/" + userId, { tokens, tokenHistory: history });
   }
 
+
+  function renderPass() {
+    const tbody = $("passTable");
+    if (!tbody) return;
+    let list = Object.entries(allPass || {}).map(([id, p]) => ({ id, ...(p || {}) }));
+    // newest first
+    list.sort((a, b) => (b.createdAt || b.timestamp || 0) - (a.createdAt || a.timestamp || 0));
+    const filt = ($("passFilter") && $("passFilter").value) || "";
+    if (filt) list = list.filter((p) => (p.status || "pending") === filt);
+    const total = list.length;
+    const per = PAGE.pass || 20;
+    renderPager("passPager", pageState.pass, total, per, (np) => { pageState.pass = np; renderPass(); });
+    const pages = Math.max(1, Math.ceil(total / per) || 1);
+    pageState.pass = Math.min(pageState.pass || 1, pages);
+    list = list.slice(((pageState.pass || 1) - 1) * per, (pageState.pass || 1) * per);
+    tbody.innerHTML = "";
+    list.forEach((p) => {
+      const st = p.status || "pending";
+      const pill = st === "approved" || st === "done" ? "pill-ok" : st === "rejected" ? "pill-bad" : "pill-pend";
+      const name = p.userName || p.name || (allUsers[p.userId] && allUsers[p.userId].name) || "—";
+      const mobile = p.userMobile || p.mobile || (allUsers[p.userId] && allUsers[p.userId].mobile) || "—";
+      const hint = p.hint || p.oldHint || p.note || "—";
+      const np = p.newPassword || p.password || "";
+      const tr = document.createElement("tr");
+      tr.innerHTML = `<td class="muted">${fmtDate(p.createdAt || p.timestamp)}</td>
+        <td>${esc(name)}</td><td>${esc(mobile)}</td>
+        <td class="muted">${esc(String(hint).slice(0, 40))}</td>
+        <td><code>${esc(np || "—")}</code></td>
+        <td><span class="pill ${pill}">${esc(st)}</span></td>
+        <td>
+          ${st === "pending" ? `<button class="btn btn-sm btn-primary" data-a="set" data-id="${esc(p.id)}">Set Pass</button>
+          <button class="btn btn-sm btn-danger" data-a="rej" data-id="${esc(p.id)}">Reject</button>` : ""}
+          ${st !== "pending" ? `<button class="btn btn-sm btn-danger" data-a="del" data-id="${esc(p.id)}">Del</button>` : `<button class="btn btn-sm" data-a="del" data-id="${esc(p.id)}">Del</button>`}
+        </td>`;
+      tbody.appendChild(tr);
+    });
+    if (!list.length) tbody.innerHTML = '<tr><td colspan="7" class="muted">No password requests</td></tr>';
+    tbody.onclick = async (e) => {
+      const b = e.target.closest("button[data-a]");
+      if (!b) return;
+      const id = b.dataset.id;
+      const p = allPass[id];
+      if (!p && b.dataset.a !== "del") return;
+      if (b.dataset.a === "rej") {
+        if (!confirm("Reject this password request?")) return;
+        await fbUpdate("password_requests/" + id, { status: "rejected", rejectedAt: Date.now() });
+        toast("Password request rejected");
+        await loadAll(true);
+        return;
+      }
+      if (b.dataset.a === "del") {
+        if (!confirm("Delete request?")) return;
+        await fbSet("password_requests/" + id, null);
+        toast("Deleted");
+        await loadAll(true);
+        return;
+      }
+      if (b.dataset.a === "set") {
+        const uid = p.userId || ("u_" + String(p.userMobile || p.mobile || "").replace(/\D/g, "").slice(-10));
+        const cur = (allUsers[uid] && allUsers[uid].password) || p.newPassword || "";
+        const body = `
+          <label>New password for retailer</label>
+          <input id="pwNew" value="${esc(p.newPassword || cur || "")}">
+          <p class="muted" style="font-size:12px">${esc(p.userName || "")} · ${esc(p.userMobile || p.mobile || "")}</p>`;
+        await openActionModal("Set password", "Password request", body, async () => {
+          const np = (($("pwNew") && $("pwNew").value) || "").trim();
+          if (!np) { alert("Password required"); return false; }
+          if (allUsers[uid]) await fbUpdate("users/" + uid, { password: np });
+          else if (p.userId) await fbUpdate("users/" + p.userId, { password: np });
+          await fbUpdate("password_requests/" + id, { status: "approved", newPassword: np, approvedAt: Date.now() });
+          toast("Password set");
+          await loadAll(true);
+          return true;
+        });
+      }
+    };
+  }
+
   function renderTokens() {
     const filt = ($("tokFilter") && $("tokFilter").value) || "";
     const tokFrom = ($("tokFrom") && $("tokFrom").value) || "";
@@ -1176,6 +1254,7 @@
           <button class="btn btn-sm" data-a="add" data-id="${esc(did)}">+Tok</button>
           <button class="btn btn-sm" data-a="sub" data-id="${esc(did)}">−Tok</button>
           <button class="btn btn-sm" data-a="comm" data-id="${esc(did)}">Comm</button>
+          <button class="btn btn-sm" data-a="rets" data-id="${esc(did)}">Retailers</button>
           <button class="btn btn-sm" data-a="map" data-id="${esc(did)}">+ Map Retailer</button>
           <button class="btn btn-sm" data-a="pass" data-id="${esc(did)}">Pass</button>
           <button class="btn btn-sm" data-a="toRet" data-id="${esc(did)}">→ Retailer</button>
@@ -1191,6 +1270,33 @@
       if (!d) return;
       const act = b.dataset.a;
 
+      if (act === "rets") {
+        const rets = Object.entries(allUsers || {})
+          .filter(([, u]) => u && u.distributorId === id)
+          .map(([uid, u]) => ({ uid, name: u.name || "", mobile: u.mobile || "", tokens: u.tokens || 0, status: u.status || "", used: u.totalUsed || 0 }))
+          .sort((a, b2) => (a.name || "").localeCompare(b2.name || ""));
+        const body = `
+          <input id="distRetSearch" placeholder="Search name / mobile..." style="width:100%;margin-bottom:8px">
+          <div class="act-list" id="distRetList"></div>
+          <p class="muted" style="font-size:12px;margin-top:8px">Total under this distributor: <b>${rets.length}</b></p>`;
+        function paint(q) {
+          const list = $("distRetList"); if (!list) return;
+          const qq = String(q || "").toLowerCase();
+          list.innerHTML = "";
+          rets.filter((r) => !qq || (r.name + " " + r.mobile).toLowerCase().includes(qq)).forEach((r) => {
+            const div = document.createElement("div");
+            div.style.cssText = "padding:10px 12px;border-bottom:1px solid var(--line,#334155)";
+            div.innerHTML = "<b>" + esc(r.name) + "</b> · " + esc(r.mobile) + " · tok <b>" + r.tokens + "</b> · used " + r.used + " · " + esc(r.status);
+            list.appendChild(div);
+          });
+          if (!list.children.length) list.innerHTML = "<div class='muted' style='padding:12px'>No retailers mapped</div>";
+        }
+        await openActionModal("Retailers under distributor", d.name || id, body, async () => true, () => {
+          paint("");
+          if ($("distRetSearch")) $("distRetSearch").oninput = () => paint($("distRetSearch").value);
+        });
+        return;
+      }
       if (act === "map") {
         const choices = Object.entries(allUsers || {})
           .filter(([, u]) => u && u.status !== "converted_distributor")
@@ -1424,8 +1530,50 @@
 
 
 
+
+  function exportTokenReqs() {
+    let list = Object.entries(allTokenReqs || {}).map(([id, r]) => ({ id, ...(r || {}) }));
+    const filt = ($("tokFilter") && $("tokFilter").value) || "";
+    const tokFrom = ($("tokFrom") && $("tokFrom").value) || "";
+    const tokTo = ($("tokTo") && $("tokTo").value) || "";
+    if (filt) list = list.filter((r) => (r.status || "pending") === filt);
+    if (tokFrom) {
+      const fromMs = dayStartMs(tokFrom);
+      list = list.filter((r) => (r.createdAt || 0) >= fromMs);
+    }
+    if (tokTo) {
+      const toMs = dayEndMs(tokTo);
+      list = list.filter((r) => (r.createdAt || 0) <= toMs);
+    }
+    list.sort((a, b) => (b.createdAt || 0) - (a.createdAt || 0));
+    const header = ["id", "date", "name", "mobile", "qty", "amount", "utr", "status", "userId"];
+    const rows = list.map((r) => [
+      r.id,
+      r.createdAt ? new Date(r.createdAt).toISOString() : "",
+      r.userName || "",
+      r.userMobile || "",
+      r.amount || 0,
+      r.totalAmount || 0,
+      r.utr || "",
+      r.status || "pending",
+      r.userId || ""
+    ]);
+    const csv = [header].concat(rows).map((row) => row.map((c) => {
+      const s = String(c ?? "");
+      return /[",\n]/.test(s) ? '"' + s.replace(/"/g, '""') + '"' : s;
+    }).join(",")).join("\n");
+    const blob = new Blob([csv], { type: "text/csv;charset=utf-8" });
+    const a = document.createElement("a");
+    a.href = URL.createObjectURL(blob);
+    a.download = "token-requests-" + (tokFrom || "all") + "-to-" + (tokTo || "all") + ".csv";
+    a.click();
+    toast("Exported " + list.length + " token requests");
+  }
+
   // --- Modal Save / Close / Logs Generate ---
   if ($("btnLogGenerate")) $("btnLogGenerate").onclick = () => loadLogsByDate();
+  if ($("btnExportTok")) $("btnExportTok").onclick = () => exportTokenReqs();
+  if ($("passFilter")) $("passFilter").onchange = () => { pageState.pass = 1; renderPass(); };
   if ($("btnCloseEdit")) $("btnCloseEdit").onclick = () => { if ($("modalEdit")) $("modalEdit").classList.add("hidden"); };
   if ($("btnCloseStmt")) $("btnCloseStmt").onclick = () => { if ($("modalStmt")) $("modalStmt").classList.add("hidden"); };
   if ($("btnCloseTokEdit")) $("btnCloseTokEdit").onclick = () => { if ($("modalTokEdit")) $("modalTokEdit").classList.add("hidden"); };

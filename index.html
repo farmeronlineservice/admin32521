@@ -197,6 +197,7 @@ audio#pendingAudio{display:none}
         <label>From <input type="date" id="tokFrom"></label>
         <label>To <input type="date" id="tokTo"></label>
         <button type="button" class="btn btn-sm" id="btnTokDateClear">Clear dates</button>
+        <button type="button" class="btn btn-sm btn-primary" id="btnExportTok">Export CSV</button>
         <select id="tokPageSize"><option value="10">10 / page</option><option value="50">50 / page</option><option value="100">100 / page</option><option value="200">200 / page</option><option value="500">500 / page</option><option value="1000">1000 / page</option></select>
       </div>
       <div class="pager" id="tokPager"></div>
@@ -216,7 +217,7 @@ audio#pendingAudio{display:none}
         <p class="muted">Login: <a href="distributor.html" style="color:#6ee7b7">distributor.html</a></p>
       </div>
       <div class="card table-wrap">
-        <table><thead><tr><th>Name</th><th>Mobile</th><th>Tokens</th><th>Commission</th><th>Retailers</th><th>Status</th><th>Actions</th></tr></thead>
+        <table><thead><tr><th>Name</th><th>Mobile</th><th>Tokens</th><th>Total Comm</th><th>Retailers</th><th>Comm Rule</th><th>Status</th><th>Actions</th></tr></thead>
         <tbody id="distTable"></tbody></table>
       </div>
     </section>
@@ -244,6 +245,14 @@ audio#pendingAudio{display:none}
     </section>
 
     <section id="tab-passreq" class="tab hidden">
+      <div class="toolbar">
+        <select id="passFilter">
+          <option value="">All</option>
+          <option value="pending">Pending</option>
+          <option value="approved">Approved</option>
+          <option value="rejected">Rejected</option>
+        </select>
+      </div>
       <div class="pager" id="passPager"></div>
       <div class="card table-wrap">
         <table><thead><tr><th>Time</th><th>Retailer</th><th>Mobile</th><th>Hint</th><th>New Password</th><th>Status</th><th>Actions</th></tr></thead>
