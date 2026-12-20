@@ -418,11 +418,11 @@
   }
 
   function refreshTab(tab) {
-    if (tab === "dashboard") renderDashboard();
-    if (tab === "retailers") renderRetailers();
-    if (tab === "pending") renderPending();
-    if (tab === "tokens") renderTokens();
-    if (tab === "distributors") renderDists();
+    if (tab === "dashboard") { try { renderDashboard(); } catch (e) { console.error(e); } }
+    if (tab === "retailers") { try { renderRetailers(); } catch (e) { console.error(e); } }
+    if (tab === "pending") { try { renderPending(); } catch (e) { console.error(e); } }
+    if (tab === "tokens") { try { renderTokens(); } catch (e) { console.error(e); } }
+    if (tab === "distributors") { try { renderDists(); } catch (e) { console.error(e); } }
     if (tab === "logs") {
       try { initLogDates(); } catch (e) {}
       if (window._logsLoadedOnce) renderLogs();
@@ -432,10 +432,10 @@
         if ($("logHint")) $("logHint").textContent = "Date select karke Generate dabayein (default = aaj).";
       }
     }
-    if (tab === "passreq") renderPass();
-    if (tab === "wallet") renderWallet();
+    if (tab === "passreq") { try { renderPass(); } catch (e) { console.error(e); } }
+    if (tab === "wallet") { try { renderWallet(); } catch (e) { console.error(e); } }
     if (tab === "adduser" || tab === "retailers" || tab === "distributors") fillDistSelects();
-    if (tab === "settings") fillSettings();
+    if (tab === "settings") { try { fillSettings(); } catch (e) { console.error(e); } }
   }
 
   async function loadAll(force) {
@@ -445,13 +445,13 @@
         const tab = (document.querySelector(".nav.active") || {}).dataset
           ? document.querySelector(".nav.active").dataset.tab
           : "dashboard";
-        if (tab === "dashboard") renderDashboard();
-        else if (tab === "retailers") renderRetailers();
-        else if (tab === "tokens") renderTokens();
+        if (tab === "dashboard") { try { renderDashboard(); } catch (e) { console.error(e); } }
+        else if (tab === "retailers") { try { renderRetailers(); } catch (e) { console.error(e); } }
+        else if (tab === "tokens") { try { renderTokens(); } catch (e) { console.error(e); } }
         else if (tab === "logs") renderLogs();
-        else if (tab === "passreq") renderPass();
-        else if (tab === "wallet") renderWallet();
-        else if (tab === "settings") fillSettings();
+        else if (tab === "passreq") { try { renderPass(); } catch (e) { console.error(e); } }
+        else if (tab === "wallet") { try { renderWallet(); } catch (e) { console.error(e); } }
+        else if (tab === "settings") { try { fillSettings(); } catch (e) { console.error(e); } }
         return;
       }
       const tab = (document.querySelector(".nav.active") || {}).dataset
@@ -755,6 +755,19 @@
     try { if (typeof afterOpen === "function") setTimeout(afterOpen, 0); } catch (e) {}
     return p;
   }
+  function exportCsv(filename, csvText) {
+    try {
+      const blob = new Blob([csvText], { type: "text/csv;charset=utf-8" });
+      const a = document.createElement("a");
+      a.href = URL.createObjectURL(blob);
+      a.download = filename || "export.csv";
+      document.body.appendChild(a);
+      a.click();
+      setTimeout(() => { try { URL.revokeObjectURL(a.href); a.remove(); } catch (e) {} }, 500);
+    } catch (e) {
+      alert("Export fail: " + (e.message || e));
+    }
+  }
   function toast(msg) {
     try {
       let el = $("adminToast");
@@ -860,6 +873,7 @@
     if (a === "edit") {
       $("edId").value = id;
       $("edName").value = u.name || "";
+      if ($("edEmail")) $("edEmail").value = u.email || u.authEmail || "";
       $("edMobile").value = u.mobile || "";
       $("edPass").value = u.password || "";
       $("edAddr").value = u.address || "";
@@ -1293,6 +1307,101 @@
     await loadAll(true);
   }
 
+
+  function renderWallet() {
+    try {
+      const inc = incomeEntries();
+      const earnTotal = inc.reduce((s, x) => s + (Number(x.amount) || 0), 0);
+      const expTotal = totalExpense();
+      setText("wEarn", "₹" + Math.round(earnTotal));
+      setText("wExp", "₹" + Math.round(expTotal));
+      setText("wNet", "₹" + Math.round(earnTotal - expTotal));
+
+      let list = inc.slice().sort((a, b) => (b.ts || 0) - (a.ts || 0));
+      const total = list.length;
+      const per = PAGE.wallet || 20;
+      PAGE.wallet = per;
+      renderPager("walletPager", pageState.wallet || 1, total, per, (np) => { pageState.wallet = np; renderWallet(); });
+      const pages = Math.max(1, Math.ceil(total / per) || 1);
+      pageState.wallet = Math.min(pageState.wallet || 1, pages);
+      list = list.slice(((pageState.wallet || 1) - 1) * per, (pageState.wallet || 1) * per);
+      const et = $("earnTable");
+      if (et) {
+        et.innerHTML = "";
+        list.forEach((x) => {
+          const tr = document.createElement("tr");
+          tr.innerHTML = `<td class="muted">${fmtDate(x.ts)}</td><td>${esc(x.type || "")}</td><td><b>₹${Number(x.amount) || 0}</b></td><td class="muted">${esc(x.note || "")}</td>`;
+          et.appendChild(tr);
+        });
+        if (!list.length) et.innerHTML = '<tr><td colspan="4" class="muted">No earnings</td></tr>';
+      }
+
+      const eht = $("expHistTable");
+      if (eht) {
+        eht.innerHTML = "";
+        Object.entries(allExpenses || {})
+          .map(([id, x]) => ({ id, ...(x || {}) }))
+          .sort((a, b) => String(b.date || "").localeCompare(String(a.date || "")))
+          .forEach((x) => {
+            const tr = document.createElement("tr");
+            tr.innerHTML = `<td>${esc(x.date || fmtDate(x.timestamp))}</td><td>${esc(x.title || "")}</td><td>₹${x.amount || 0}</td>
+              <td><button class="btn btn-sm btn-danger" data-eid="${esc(x.id)}">Del</button></td>`;
+            eht.appendChild(tr);
+          });
+        if (!eht.children.length) eht.innerHTML = '<tr><td colspan="4" class="muted">No expenses</td></tr>';
+        eht.onclick = async (e) => {
+          const b = e.target.closest("button[data-eid]");
+          if (!b || !confirm("Delete expense?")) return;
+          await fbSet("portal_expenses/" + b.dataset.eid, null);
+          await loadAll(true);
+        };
+      }
+    } catch (e) {
+      console.error("renderWallet", e);
+      alert("Wallet render error: " + (e.message || e));
+    }
+  }
+
+  function setv(id, val) {
+    const el = $(id);
+    if (!el) return;
+    if (el.tagName === "SELECT" || el.tagName === "INPUT" || el.tagName === "TEXTAREA") el.value = val == null ? "" : String(val);
+  }
+
+  function fillSettings() {
+    try {
+      const s = settings || {};
+      setv("setAutoPay", s.autoApproveEnabled ? "1" : "0");
+      setv("setAutoRet", s.autoTempApproveRetailer ? "1" : "0");
+      setv("setFreeTempTok", s.freeTokensOnTempApprove != null ? s.freeTokensOnTempApprove : 1);
+      setv("setTokenCost", s.tokenCost != null ? s.tokenCost : 1);
+      setv("setPpoTokenCost", s.ppoTokenCost != null ? s.ppoTokenCost : (s.tokenCost != null ? s.tokenCost : 1));
+      setv("setRationTokenCost", s.rationTokenCost != null ? s.rationTokenCost : (s.tokenCost != null ? s.tokenCost : 1));
+      setv("setFreeGen", s.freeGenerateEnabled ? "1" : "0");
+      setv("setInactiveDays", s.inactiveDays != null ? s.inactiveDays : 7);
+      setv("setSound", s.pendingSoundEnabled === false ? "0" : "1");
+      setv("setDistEvery", s.distCommissionEvery != null ? s.distCommissionEvery : 3);
+      setv("setDistGive", s.distCommissionGive != null ? s.distCommissionGive : 1);
+      setv("setWa", s.whatsappNumber || "");
+      setv("setWaGroup", s.whatsappGroupLink || s.waGroup || "");
+      setv("setVideo", s.usageGuideVideo || s.videoGuide || "");
+      setv("setBuyMsg", s.buyMessage || "");
+      setv("setApproveMsg", s.approveMessage || "");
+      setv("setUpi", s.upiLink || "");
+      setv("setMinTokenQty", s.minTokenQty != null ? s.minTokenQty : 1);
+      setv("rate1", s.rate1 != null ? s.rate1 : 20);
+      setv("rate2", s.rate2 != null ? s.rate2 : 15);
+      setv("rate3", s.rate3 != null ? s.rate3 : 10);
+      setv("rzpEn", s.razorpayEnabled ? "1" : "0");
+      setv("rzpKey", s.razorpayKeyId || "");
+      setv("setManualPay", s.manualPayEnabled === false ? "0" : "1");
+      setv("setMoreEn", s.moreServiceEnabled ? "1" : "0");
+      setv("setMoreUrl", s.moreServiceUrl || "");
+    } catch (e) {
+      console.error("fillSettings", e);
+    }
+  }
+
   function renderDists() {
     const tbody = $("distTable");
     if (!tbody) return;
@@ -1628,6 +1737,141 @@
   }
 
   // --- Modal Save / Close / Logs Generate ---
+  
+  if ($("btnSaveAuto")) $("btnSaveAuto").onclick = async () => {
+    try {
+      await fbUpdate("settings", {
+        autoApproveEnabled: $("setAutoPay") && $("setAutoPay").value === "1",
+        autoTempApproveRetailer: $("setAutoRet") && $("setAutoRet").value === "1",
+        freeTokensOnTempApprove: parseInt(($("setFreeTempTok") && $("setFreeTempTok").value) || "1", 10) || 0,
+        tokenCost: parseInt(($("setTokenCost") && $("setTokenCost").value) || "1", 10) || 0,
+        ppoTokenCost: parseInt(($("setPpoTokenCost") && $("setPpoTokenCost").value) || "1", 10) || 0,
+        rationTokenCost: parseInt(($("setRationTokenCost") && $("setRationTokenCost").value) || "1", 10) || 0,
+        freeGenerateEnabled: $("setFreeGen") && $("setFreeGen").value === "1",
+        inactiveDays: parseInt(($("setInactiveDays") && $("setInactiveDays").value) || "7", 10) || 7,
+        pendingSoundEnabled: !($("setSound") && $("setSound").value === "0")
+      });
+      toast("Auto / Tokens saved");
+      await loadAll(true);
+    } catch (e) { alert(e.message || e); }
+  };
+  if ($("btnSaveDistComm")) $("btnSaveDistComm").onclick = async () => {
+    await fbUpdate("settings", {
+      distCommissionEvery: parseInt(($("setDistEvery") && $("setDistEvery").value) || "3", 10) || 3,
+      distCommissionGive: parseInt(($("setDistGive") && $("setDistGive").value) || "1", 10) || 0
+    });
+    toast("Distributor commission defaults saved");
+    await loadAll(true);
+  };
+  if ($("btnSaveSupport")) $("btnSaveSupport").onclick = async () => {
+    await fbUpdate("settings", {
+      whatsappNumber: ($("setWa") && $("setWa").value) || "",
+      whatsappGroupLink: ($("setWaGroup") && $("setWaGroup").value) || "",
+      usageGuideVideo: ($("setVideo") && $("setVideo").value) || "",
+      buyMessage: ($("setBuyMsg") && $("setBuyMsg").value) || "",
+      approveMessage: ($("setApproveMsg") && $("setApproveMsg").value) || "",
+      upiLink: ($("setUpi") && $("setUpi").value) || ""
+    });
+    toast("Support settings saved");
+    await loadAll(true);
+  };
+  if ($("btnSaveRates")) $("btnSaveRates").onclick = async () => {
+    await fbUpdate("settings", {
+      minTokenQty: parseInt(($("setMinTokenQty") && $("setMinTokenQty").value) || "1", 10) || 1,
+      rate1: parseFloat(($("rate1") && $("rate1").value) || "20") || 20,
+      rate2: parseFloat(($("rate2") && $("rate2").value) || "15") || 15,
+      rate3: parseFloat(($("rate3") && $("rate3").value) || "10") || 10,
+      razorpayEnabled: $("rzpEn") && $("rzpEn").value === "1",
+      razorpayKeyId: ($("rzpKey") && $("rzpKey").value) || "",
+      manualPayEnabled: !($("setManualPay") && $("setManualPay").value === "0"),
+      moreServiceEnabled: $("setMoreEn") && $("setMoreEn").value === "1",
+      moreServiceUrl: ($("setMoreUrl") && $("setMoreUrl").value) || ""
+    });
+    toast("Rates / Razorpay saved");
+    await loadAll(true);
+  };
+  if ($("btnAddExp")) $("btnAddExp").onclick = async () => {
+    const title = ($("expTitle") && $("expTitle").value) || prompt("Expense title:") || "";
+    const amount = parseFloat(($("expAmt") && $("expAmt").value) || prompt("Amount:") || "0") || 0;
+    const date = ($("expDate") && $("expDate").value) || new Date().toISOString().slice(0, 10);
+    if (!title || !amount) return alert("Title + amount required");
+    await fbSet("portal_expenses/exp_" + Date.now(), { title, amount, date, timestamp: Date.now() });
+    toast("Expense added");
+    await loadAll(true);
+  };
+  if ($("btnAddDist") && !$("btnAddDist")._bound) {
+    $("btnAddDist")._bound = true;
+    $("btnAddDist").onclick = async () => {
+      const name = (($("dName") && $("dName").value) || "").trim();
+      const mobile = (($("dMobile") && $("dMobile").value) || "").replace(/\D/g, "").slice(-10);
+      const password = ($("dPass") && $("dPass").value) || mobile;
+      if (!name || mobile.length < 10) return alert("Name + 10 digit mobile");
+      const id = "d_" + mobile;
+      if (allDists[id]) return alert("Already exists");
+      await fbSet("distributors/" + id, {
+        name, mobile, password, tokens: 0, totalCommission: 0, status: "active",
+        createdAt: Date.now(), tokenHistory: [],
+        commissionEvery: (settings && settings.distCommissionEvery) || 3,
+        commissionGive: (settings && settings.distCommissionGive) != null ? settings.distCommissionGive : 1
+      });
+      toast("Distributor created");
+      await loadAll(true);
+    };
+  }
+  if ($("btnAddRet") && !$("btnAddRet")._bound) {
+    $("btnAddRet")._bound = true;
+    $("btnAddRet").onclick = async () => {
+      const name = (($("arName") && $("arName").value) || "").trim();
+      const mobile = (($("arMobile") && $("arMobile").value) || "").replace(/\D/g, "").slice(-10);
+      const password = ($("arPass") && $("arPass").value) || "123456";
+      if (!name || mobile.length < 10) return alert("Name + mobile");
+      const uid = "u_" + mobile;
+      if (allUsers[uid]) return alert("Exists");
+      const tokens = parseInt(($("arTokens") && $("arTokens").value) || "0", 10) || 0;
+      const rate = (($("arRate") && $("arRate").value) || "").trim();
+      await fbSet("users/" + uid, {
+        name, mobile, password, address: (($("arAddr") && $("arAddr").value) || "").trim(),
+        tokens, status: "active", createdAt: Date.now(), approvedAt: Date.now(),
+        distributorId: ($("arDist") && $("arDist").value) || null,
+        tokenCost: rate === "" ? null : parseInt(rate, 10),
+        role: "retailer", totalUsed: 0, generatedFarmerIds: {}, tokenHistory: []
+      });
+      toast("Retailer created");
+      await loadAll(true);
+    };
+  }
+  if ($("btnMap") && !$("btnMap")._bound) {
+    $("btnMap")._bound = true;
+    $("btnMap").onclick = async () => {
+      const mobile = (($("mapRetMobile") && $("mapRetMobile").value) || "").replace(/\D/g, "").slice(-10);
+      const dist = ($("mapDist") && $("mapDist").value) || null;
+      if (mobile.length < 10) return alert("Retailer mobile");
+      const uid = "u_" + mobile;
+      if (!allUsers[uid]) return alert("Retailer not found");
+      await fbUpdate("users/" + uid, { distributorId: dist });
+      toast("Mapped");
+      await loadAll(true);
+    };
+  }
+
+
+
+  if ($("btnExportRet")) $("btnExportRet").onclick = () => {
+    const list = Object.entries(allUsers || {}).map(([id, u]) => ({ id, ...(u || {}) }));
+    const header = ["id","name","mobile","email","status","tokens","totalUsed","role","distributorId","address","tokenCost","createdAt"];
+    const rows = list.map((u) => [
+      u.id, u.name||"", u.mobile||"", u.email||u.authEmail||"", u.status||"",
+      u.tokens||0, u.totalUsed||0, u.role||"retailer", u.distributorId||"",
+      u.address||"", u.tokenCost??"", u.createdAt ? new Date(u.createdAt).toISOString() : ""
+    ]);
+    const csv = [header].concat(rows).map((row) => row.map((c) => {
+      const s = String(c ?? "");
+      return /[",\n]/.test(s) ? '"' + s.replace(/"/g, '""') + '"' : s;
+    }).join(",")).join("\n");
+    exportCsv("retailers-export.csv", csv);
+    toast("Exported " + list.length + " retailers");
+  };
+
   if ($("btnLogGenerate")) $("btnLogGenerate").onclick = () => loadLogsByDate();
   if ($("logSearch")) $("logSearch").oninput = () => { pageState.log = 1; if (window._logsLoadedOnce) renderLogs(); };
   if ($("logSort")) $("logSort").onchange = () => { pageState.log = 1; if (window._logsLoadedOnce) renderLogs(); };
@@ -1686,6 +1930,7 @@
       const patch = {
         name: (($("edName") && $("edName").value) || "").trim(),
         mobile: (($("edMobile") && $("edMobile").value) || "").replace(/\D/g, "").slice(-10),
+        email: (($("edEmail") && $("edEmail").value) || "").trim().toLowerCase(),
         password: ($("edPass") && $("edPass").value) || "",
         address: (($("edAddr") && $("edAddr").value) || "").trim(),
         tokenCost: String(rateRaw).trim() === "" ? null : parseInt(rateRaw, 10),
@@ -1694,7 +1939,17 @@
         walletRefillDisabled: !!($("edRefillOff") && $("edRefillOff").checked),
         role: role === "dist_retailer" || role === "distributor" ? role : "retailer"
       };
+      if (patch.email) {
+        patch.authEmail = patch.email;
+        patch.emailUpdatedAt = Date.now();
+      }
       await fbUpdate("users/" + uid, patch);
+      // Best-effort: Auth identifier update when password present
+      if (patch.email && patch.password) {
+        try {
+          // Direct RTDB only; Auth update needs extension API — store authEmail for reset
+        } catch (e) {}
+      }
       if (role === "dist_retailer") {
         await convertRetailerToDistributor(uid, "dual");
       } else if (role === "distributor") {

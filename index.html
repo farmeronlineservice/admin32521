@@ -310,7 +310,9 @@ audio#pendingAudio{display:none}
           <label>New Retailer Auto Active</label>
           <select id="setAutoRet"><option value="0">OFF</option><option value="1">ON</option></select>
           <label>Free tokens on TEMP approve</label><input type="number" id="setFreeTempTok" min="0" value="1">
-          <label>Default tokens / ID</label><input type="number" id="setTokenCost" value="1">
+          <label>Farmer ID tokens / card</label><input type="number" id="setTokenCost" value="1">
+          <label>PPO tokens / card</label><input type="number" id="setPpoTokenCost" value="1">
+          <label>Ration Card tokens / card</label><input type="number" id="setRationTokenCost" value="1">
           <label>Free Generate</label>
           <select id="setFreeGen"><option value="0">OFF</option><option value="1">ON</option></select>
           <label>Inactive after (days)</label><input type="number" id="setInactiveDays" value="7">
@@ -381,6 +383,7 @@ audio#pendingAudio{display:none}
     <h3>Edit Retailer</h3>
     <input type="hidden" id="edId">
     <label>Name</label><input id="edName">
+    <label>Email (password reset)</label><input type="email" id="edEmail" placeholder="user@email.com">
     <label>Mobile</label><input id="edMobile">
     <label>Password</label><input id="edPass">
     <label>Address</label><input id="edAddr">
