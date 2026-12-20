@@ -755,6 +755,73 @@
     try { if (typeof afterOpen === "function") setTimeout(afterOpen, 0); } catch (e) {}
     return p;
   }
+  function isRealEmail(email) {
+    const e = String(email || "").trim().toLowerCase();
+    if (!e || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(e)) return false;
+    if (/@retailer\.farmerid\.app$/i.test(e) || /@dist\.farmerid\.app$/i.test(e)) return false;
+    return true;
+  }
+  async function adminAuthSignIn(email, password) {
+    const key = (window.FIREBASE_CONFIG && window.FIREBASE_CONFIG.apiKey) || "";
+    const res = await fetch("https://identitytoolkit.googleapis.com/v1/accounts:signInWithPassword?key=" + key, {
+      method: "POST", headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ email, password, returnSecureToken: true })
+    });
+    const j = await res.json();
+    if (!res.ok) throw new Error((j.error && j.error.message) || "Auth sign-in fail");
+    return j;
+  }
+  async function adminAuthUpdateEmail(idToken, newEmail) {
+    const key = (window.FIREBASE_CONFIG && window.FIREBASE_CONFIG.apiKey) || "";
+    const res = await fetch("https://identitytoolkit.googleapis.com/v1/accounts:update?key=" + key, {
+      method: "POST", headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ idToken, email: newEmail, returnSecureToken: true })
+    });
+    const j = await res.json();
+    if (!res.ok) throw new Error((j.error && j.error.message) || "Auth email update fail");
+    return j;
+  }
+  async function adminAuthSignUp(email, password) {
+    const key = (window.FIREBASE_CONFIG && window.FIREBASE_CONFIG.apiKey) || "";
+    const res = await fetch("https://identitytoolkit.googleapis.com/v1/accounts:signUp?key=" + key, {
+      method: "POST", headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ email, password, returnSecureToken: true })
+    });
+    const j = await res.json();
+    if (!res.ok) {
+      if (j.error && String(j.error.message || "").includes("EMAIL_EXISTS")) return adminAuthSignIn(email, password);
+      throw new Error((j.error && j.error.message) || "Auth signup fail");
+    }
+    return j;
+  }
+  async function adminSyncAuthEmail(user, newEmail) {
+    if (!isRealEmail(newEmail)) throw new Error("Valid email required");
+    const pass = user.password || "";
+    if (!pass) throw new Error("Password missing on user");
+    const mobile = String(user.mobile || "").replace(/\D/g, "").slice(-10);
+    const tries = [];
+    if (user.authEmail) tries.push(String(user.authEmail).toLowerCase());
+    if (user.email) tries.push(String(user.email).toLowerCase());
+    if (mobile) tries.push(mobile + "@retailer.farmerid.app");
+    const seen = new Set();
+    let lastErr = null;
+    for (const mail of tries) {
+      if (!mail || seen.has(mail)) continue;
+      seen.add(mail);
+      try {
+        const auth = await adminAuthSignIn(mail, pass);
+        if (String(auth.email || mail).toLowerCase() === newEmail) return { ok: true };
+        await adminAuthUpdateEmail(auth.idToken, newEmail);
+        return { ok: true };
+      } catch (e) { lastErr = e; }
+    }
+    try {
+      await adminAuthSignUp(newEmail, pass);
+      return { ok: true, created: true };
+    } catch (e2) {
+      throw new Error((lastErr && lastErr.message) || e2.message || "Auth sync fail");
+    }
+  }
   function exportCsv(filename, csvText) {
     try {
       const blob = new Blob([csvText], { type: "text/csv;charset=utf-8" });
@@ -1085,25 +1152,30 @@
     tbody.innerHTML = "";
     list.forEach((p) => {
       const st = p.status || "pending";
+      const via = p.via || (st === "email_sent" ? "email" : "—");
       const pill = st === "approved" || st === "done" ? "pill-ok" : st === "rejected" ? "pill-bad" : "pill-pend";
+      const viaNote = via;
       const name = p.userName || p.name || (allUsers[p.userId] && allUsers[p.userId].name) || "—";
       const mobile = p.userMobile || p.mobile || (allUsers[p.userId] && allUsers[p.userId].mobile) || "—";
       const hint = p.hint || p.oldHint || p.note || "—";
       const np = p.newPassword || p.password || "";
       const tr = document.createElement("tr");
+      const email = p.email || (allUsers[p.userId] && (allUsers[p.userId].email || allUsers[p.userId].authEmail)) || "—";
       tr.innerHTML = `<td class="muted">${fmtDate(p.createdAt || p.timestamp)}</td>
         <td>${esc(name)}</td><td>${esc(mobile)}</td>
-        <td class="muted">${esc(String(hint).slice(0, 40))}</td>
-        <td><code>${esc(np || "—")}</code></td>
+        <td class="muted" title="${esc(email)}">${esc(String(email).slice(0, 28))}</td>
+        <td class="muted">${esc(viaNote)}</td>
+        <td class="muted">${esc(String(hint).slice(0, 28))}</td>
         <td><span class="pill ${pill}">${esc(st)}</span></td>
         <td>
           ${st === "pending" ? `<button class="btn btn-sm btn-primary" data-a="set" data-id="${esc(p.id)}">Set Pass</button>
           <button class="btn btn-sm btn-danger" data-a="rej" data-id="${esc(p.id)}">Reject</button>` : ""}
+          ${st === "email_sent" ? `<span class="muted">Mail sent</span> ` : ""}
           ${st !== "pending" ? `<button class="btn btn-sm btn-danger" data-a="del" data-id="${esc(p.id)}">Del</button>` : `<button class="btn btn-sm" data-a="del" data-id="${esc(p.id)}">Del</button>`}
         </td>`;
       tbody.appendChild(tr);
     });
-    if (!list.length) tbody.innerHTML = '<tr><td colspan="7" class="muted">No password requests</td></tr>';
+    if (!list.length) tbody.innerHTML = '<tr><td colspan="8" class="muted">No password requests (history empty)</td></tr>';
     tbody.onclick = async (e) => {
       const b = e.target.closest("button[data-a]");
       if (!b) return;
@@ -1939,17 +2011,21 @@
         walletRefillDisabled: !!($("edRefillOff") && $("edRefillOff").checked),
         role: role === "dist_retailer" || role === "distributor" ? role : "retailer"
       };
-      if (patch.email) {
+      if (patch.email && isRealEmail(patch.email)) {
         patch.authEmail = patch.email;
         patch.emailUpdatedAt = Date.now();
+        try {
+          const u0 = allUsers[uid] || {};
+          await adminSyncAuthEmail({ ...u0, password: patch.password || u0.password, mobile: patch.mobile || u0.mobile, email: u0.email, authEmail: u0.authEmail }, patch.email);
+          patch.emailVerifiedForReset = true;
+          patch.authEmailSyncError = null;
+          toast("Auth Identifier email update OK");
+        } catch (e) {
+          patch.authEmailSyncError = String(e.message || e);
+          alert("DB save hoga lekin Auth Identifier fail: " + (e.message || e));
+        }
       }
       await fbUpdate("users/" + uid, patch);
-      // Best-effort: Auth identifier update when password present
-      if (patch.email && patch.password) {
-        try {
-          // Direct RTDB only; Auth update needs extension API — store authEmail for reset
-        } catch (e) {}
-      }
       if (role === "dist_retailer") {
         await convertRetailerToDistributor(uid, "dual");
       } else if (role === "distributor") {

@@ -136,6 +136,7 @@ audio#pendingAudio{display:none}
           <option value="active">Active</option>
           <option value="temp_approved">Temp Approve</option>
           <option value="pending">Pending</option>
+          <option value="email_sent">Email Sent</option>
           <option value="blocked">Blocked / Inactive</option>
           <option value="converted_distributor">Converted Dist</option>
         </select>
@@ -193,7 +194,8 @@ audio#pendingAudio{display:none}
         <div class="stat"><div class="stat-n" id="tokTodayAmt">₹0</div><div class="stat-l">Today Amount</div></div>
       </div>
       <div class="toolbar">
-        <select id="tokFilter"><option value="">All</option><option value="pending">Pending</option><option value="temp_approved">Temp</option><option value="approved">Approved</option><option value="rejected">Rejected</option></select>
+        <select id="tokFilter"><option value="">All</option><option value="pending">Pending</option>
+          <option value="email_sent">Email Sent</option><option value="temp_approved">Temp</option><option value="approved">Approved</option><option value="rejected">Rejected</option></select>
         <label>From <input type="date" id="tokFrom"></label>
         <label>To <input type="date" id="tokTo"></label>
         <button type="button" class="btn btn-sm" id="btnTokDateClear">Clear dates</button>
@@ -249,13 +251,14 @@ audio#pendingAudio{display:none}
         <select id="passFilter">
           <option value="">All</option>
           <option value="pending">Pending</option>
+          <option value="email_sent">Email Sent</option>
           <option value="approved">Approved</option>
           <option value="rejected">Rejected</option>
         </select>
       </div>
       <div class="pager" id="passPager"></div>
       <div class="card table-wrap">
-        <table><thead><tr><th>Time</th><th>Retailer</th><th>Mobile</th><th>Hint</th><th>New Password</th><th>Status</th><th>Actions</th></tr></thead>
+        <table><thead><tr><th>Time</th><th>Retailer</th><th>Mobile</th><th>Email</th><th>Via</th><th>Hint</th><th>Status</th><th>Actions</th></tr></thead>
         <tbody id="passTable"></tbody></table>
       </div>
     </section>
@@ -394,6 +397,7 @@ audio#pendingAudio{display:none}
           <option value="active">Active</option>
           <option value="temp_approved">Temp Approve</option>
           <option value="pending">Pending</option>
+          <option value="email_sent">Email Sent</option>
           <option value="blocked">Blocked</option>
         </select>
         <label>Role</label>
