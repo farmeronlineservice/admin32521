@@ -801,26 +801,43 @@
     const mobile = String(user.mobile || "").replace(/\D/g, "").slice(-10);
     const tries = [];
     if (user.authEmail) tries.push(String(user.authEmail).toLowerCase());
-    if (user.email) tries.push(String(user.email).toLowerCase());
+    if (user.email && isRealEmail(user.email) && String(user.email).toLowerCase() !== newEmail) tries.push(String(user.email).toLowerCase());
     if (mobile) tries.push(mobile + "@retailer.farmerid.app");
     const seen = new Set();
     let lastErr = null;
+    // Delete orphan Auth account on newEmail if different UID exists with old email
+    try {
+      const dup = await adminAuthSignIn(newEmail, pass);
+      let hasOld = false;
+      for (const mail of tries) {
+        if (!mail || seen.has(mail) || mail === newEmail) continue;
+        try {
+          const oldA = await adminAuthSignIn(mail, pass);
+          if (oldA && oldA.localId && dup.localId && oldA.localId !== dup.localId) { hasOld = true; break; }
+        } catch (e) {}
+      }
+      if (hasOld && dup.idToken) {
+        const key = (window.FIREBASE_CONFIG && window.FIREBASE_CONFIG.apiKey) || "";
+        await fetch("https://identitytoolkit.googleapis.com/v1/accounts:delete?key=" + key, {
+          method: "POST", headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ idToken: dup.idToken })
+        });
+      } else if (dup && dup.localId && !hasOld) {
+        return { ok: true, localId: dup.localId, reused: true };
+      }
+    } catch (e) {}
+    seen.clear();
     for (const mail of tries) {
-      if (!mail || seen.has(mail)) continue;
+      if (!mail || seen.has(mail) || mail === newEmail) continue;
       seen.add(mail);
       try {
         const auth = await adminAuthSignIn(mail, pass);
-        if (String(auth.email || mail).toLowerCase() === newEmail) return { ok: true };
-        await adminAuthUpdateEmail(auth.idToken, newEmail);
-        return { ok: true };
+        if (String(auth.email || mail).toLowerCase() === newEmail) return { ok: true, localId: auth.localId };
+        const up = await adminAuthUpdateEmail(auth.idToken, newEmail);
+        return { ok: true, localId: (up && up.localId) || auth.localId };
       } catch (e) { lastErr = e; }
     }
-    try {
-      await adminAuthSignUp(newEmail, pass);
-      return { ok: true, created: true };
-    } catch (e2) {
-      throw new Error((lastErr && lastErr.message) || e2.message || "Auth sync fail");
-    }
+    throw new Error((lastErr && lastErr.message) || "Auth email UPDATE fail — naya UID create nahi kiya");
   }
   function exportCsv(filename, csvText) {
     try {
@@ -2016,10 +2033,11 @@
         patch.emailUpdatedAt = Date.now();
         try {
           const u0 = allUsers[uid] || {};
-          await adminSyncAuthEmail({ ...u0, password: patch.password || u0.password, mobile: patch.mobile || u0.mobile, email: u0.email, authEmail: u0.authEmail }, patch.email);
+          const sr = await adminSyncAuthEmail({ ...u0, password: patch.password || u0.password, mobile: patch.mobile || u0.mobile, email: u0.email, authEmail: u0.authEmail, authUid: u0.authUid }, patch.email);
           patch.emailVerifiedForReset = true;
           patch.authEmailSyncError = null;
-          toast("Auth Identifier email update OK");
+          if (sr && sr.localId) patch.authUid = sr.localId;
+          toast("Auth Identifier UPDATE OK (same UID)");
         } catch (e) {
           patch.authEmailSyncError = String(e.message || e);
           alert("DB save hoga lekin Auth Identifier fail: " + (e.message || e));
