@@ -773,12 +773,20 @@
   }
   async function adminAuthUpdateEmail(idToken, newEmail) {
     const key = (window.FIREBASE_CONFIG && window.FIREBASE_CONFIG.apiKey) || "";
+    // Prefer verify-and-change (Firebase may block direct email change)
+    const vres = await fetch("https://identitytoolkit.googleapis.com/v1/accounts:sendOobCode?key=" + key, {
+      method: "POST", headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ requestType: "VERIFY_AND_CHANGE_EMAIL", idToken, newEmail })
+    });
+    const vj = await vres.json();
+    if (vres.ok) return { needVerify: true, email: newEmail };
+    // fallback direct
     const res = await fetch("https://identitytoolkit.googleapis.com/v1/accounts:update?key=" + key, {
       method: "POST", headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ idToken, email: newEmail, returnSecureToken: true })
     });
     const j = await res.json();
-    if (!res.ok) throw new Error((j.error && j.error.message) || "Auth email update fail");
+    if (!res.ok) throw new Error((vj.error && vj.error.message) || (j.error && j.error.message) || "Auth email update fail");
     return j;
   }
   async function adminAuthSignUp(email, password) {
@@ -834,6 +842,7 @@
         const auth = await adminAuthSignIn(mail, pass);
         if (String(auth.email || mail).toLowerCase() === newEmail) return { ok: true, localId: auth.localId };
         const up = await adminAuthUpdateEmail(auth.idToken, newEmail);
+        if (up && up.needVerify) return { ok: true, needVerify: true, localId: auth.localId, email: newEmail };
         return { ok: true, localId: (up && up.localId) || auth.localId };
       } catch (e) { lastErr = e; }
     }
@@ -2034,10 +2043,18 @@
         try {
           const u0 = allUsers[uid] || {};
           const sr = await adminSyncAuthEmail({ ...u0, password: patch.password || u0.password, mobile: patch.mobile || u0.mobile, email: u0.email, authEmail: u0.authEmail, authUid: u0.authUid }, patch.email);
-          patch.emailVerifiedForReset = true;
-          patch.authEmailSyncError = null;
-          if (sr && sr.localId) patch.authUid = sr.localId;
-          toast("Auth Identifier UPDATE OK (same UID)");
+          if (sr && sr.needVerify) {
+            patch.pendingEmail = patch.email;
+            patch.emailUpdateStatus = "pending_verify";
+            toast("Verify mail bheji — retailer email link click karega");
+          } else {
+            patch.emailVerifiedForReset = true;
+            patch.authEmailSyncError = null;
+            patch.pendingEmail = null;
+            patch.emailUpdateStatus = "done";
+            if (sr && sr.localId) patch.authUid = sr.localId;
+            toast("Auth Identifier UPDATE OK");
+          }
         } catch (e) {
           patch.authEmailSyncError = String(e.message || e);
           alert("DB save hoga lekin Auth Identifier fail: " + (e.message || e));
