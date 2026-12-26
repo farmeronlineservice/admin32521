@@ -1,63 +1,105 @@
 <!DOCTYPE html>
-<html lang="hi">
+<html lang="en">
 <head>
   <meta charset="UTF-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <title>Privacy Policy · Farmer ID Pro</title>
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Privacy Policy · Farmer ID Generator</title>
   <style>
-    body { font-family: system-ui, Segoe UI, sans-serif; max-width: 720px; margin: 0 auto; padding: 24px 16px 48px; color: #0f172a; line-height: 1.55; background: #f8fafc; }
-    h1 { font-size: 22px; color: #0f766e; margin-bottom: 8px; }
-    h2 { font-size: 16px; margin: 22px 0 8px; color: #115e59; }
-    p, li { font-size: 14px; color: #334155; }
-    ul { padding-left: 20px; }
-    .meta { font-size: 12px; color: #64748b; margin-bottom: 20px; }
-    a { color: #0f766e; }
-    .box { background: #fff; border: 1px solid #e2e8f0; border-radius: 12px; padding: 16px 18px; margin-top: 12px; }
+    body{font-family:system-ui,-apple-system,Segoe UI,Roboto,sans-serif;max-width:760px;margin:28px auto;padding:0 18px 48px;line-height:1.6;color:#0f172a;background:#fff}
+    h1{font-size:1.55rem;margin-bottom:6px}
+    h2{font-size:1.12rem;margin-top:1.55em;color:#0f6b3c}
+    p,li{font-size:14.5px;color:#334155}
+    ul{padding-left:1.25em}
+    .meta{color:#64748b;font-size:13px;margin-bottom:1.2em}
+    table{width:100%;border-collapse:collapse;font-size:13.5px;margin:12px 0}
+    th,td{border:1px solid #e2e8f0;padding:8px 10px;text-align:left;vertical-align:top}
+    th{background:#f1f5f9}
   </style>
 </head>
 <body>
   <h1>Privacy Policy</h1>
-  <p class="meta">Farmer ID Generator (Agristack) · Last updated: September 2026</p>
-  <div class="box">
-    <p>This extension helps authorized retailers generate printable Farmer ID cards from official Agristack government portals. This policy explains what data we process and why.</p>
+  <p class="meta"><strong>Farmer ID Generator (Agristack)</strong> — Chrome extension<br>
+  Last updated: 26 December 2026<br>
+  This policy describes how personal and sensitive user data is collected, used, stored, shared, and protected.</p>
 
-    <h2>1. Data we process</h2>
-    <ul>
-      <li><b>Account data:</b> name, mobile number, password (stored for login), address (optional), token balance.</li>
-      <li><b>Usage logs (minimal):</b> retailer name/mobile, Farmer ID number, farmer name, taluka, district, state, farmer mobile (if shown on portal), CSC User ID, portal URL, tokens left. We do <b>not</b> store Aadhaar, date of birth, gender, father name, enrolment ID, or identifier type/name in logs.</li>
-      <li><b>Technical:</b> extension version, last seen time (for support/updates).</li>
-    </ul>
+  <h2>1. Developer / operator</h2>
+  <p>This extension is operated for authorized retailers who print card layouts from government portal pages they already have open. Support contact is available inside the extension (Help / WhatsApp) as configured by the service administrator. For privacy requests, use that same support channel.</p>
 
-    <h2>2. Why we process it</h2>
-    <ul>
-      <li>Authenticate retailers and manage token-based access.</li>
-      <li>Prevent duplicate token charges on reprint of the same Farmer ID.</li>
-      <li>Provide admin support for wallet top-ups and account status.</li>
-      <li>Improve reliability of card generation on Agristack pages.</li>
-    </ul>
+  <h2>2. What data we collect</h2>
+  <p>Depending on how you use the product, we may process the following categories:</p>
+  <table>
+    <tr><th>Category</th><th>Examples</th><th>When</th></tr>
+    <tr><td>Account identifiers</td><td>Name, mobile number, optional email, password (stored for account access as configured), role (retailer / distributor)</td><td>Registration, login</td></tr>
+    <tr><td>Location / address (optional)</td><td>Address, district, state, pin code if you enter them at registration</td><td>Registration / profile</td></tr>
+    <tr><td>Session &amp; device convenience data</td><td>Session id, local install key (browser storage only, for auto-login convenience — not sold, not used for advertising)</td><td>Login / reinstall on same profile</td></tr>
+    <tr><td>Wallet &amp; payment request data</td><td>Token balance, token quantity requested, UTR / transaction reference, request status, timestamps</td><td>Wallet refill / token purchase request</td></tr>
+    <tr><td>Usage logs (limited)</td><td>Generation time, portal host, farmer name as shown on page, village / taluka / district / state / pin (non-sensitive place fields), token debit reference</td><td>When you generate a card</td></tr>
+    <tr><td>Support communications</td><td>Messages you send via WhatsApp / help links you open</td><td>When you contact support</td></tr>
+  </table>
+  <p><strong>We do not intentionally store full Aadhaar numbers in our database or usage logs.</strong> If an Aadhaar value appears on a portal page, it is used only in your browser to render a printable card. Optional Aadhaar entry in the print preview is for that print session only and is not written to our backend logs.</p>
+  <p>We do not collect your general browsing history. Host permissions are limited to listed government portal domains and the product backend needed for accounts and tokens.</p>
 
-    <h2>3. Where data is stored</h2>
-    <p>Account and log data are stored in a cloud database (Firebase Realtime Database) configured by the extension operator. Session info is also kept in Chrome local storage on your device.</p>
+  <h2>3. How we use data (purpose)</h2>
+  <ul>
+    <li>Authenticate users and maintain login sessions</li>
+    <li>Operate wallet balances and debit tokens for card generation</li>
+    <li>Prevent duplicate token charges for the same card reprint where configured</li>
+    <li>Process wallet refill / payment verification requests</li>
+    <li>Allow the administrator (and mapped distributors, if enabled) to approve accounts, tokens, and support users</li>
+    <li>Improve reliability, prevent abuse (rate limits), and provide in-product support links</li>
+  </ul>
+  <p>We do <strong>not</strong> use extension data for interest-based advertising, credit scoring, or sale to data brokers.</p>
 
-    <h2>4. Sharing</h2>
-    <p>We do not sell personal data. Data is accessible only to the extension operator (admin) for account and wallet management. Data may be disclosed if required by law.</p>
+  <h2>4. How data is stored</h2>
+  <ul>
+    <li><strong>On your device:</strong> Chrome extension local storage holds session info, UI preferences, and temporary caches so the extension can work offline for short periods.</li>
+    <li><strong>On our backend:</strong> Account, wallet, token requests, and limited usage logs are stored in Google Firebase (Realtime Database / Authentication as configured for this product) under the project operated for this service.</li>
+  </ul>
+  <p>Transmission to the backend uses HTTPS. Access is restricted by application logic and database security rules. You are responsible for keeping your password confidential.</p>
 
-    <h2>5. Security</h2>
-    <p>Access should be protected with Firebase Security Rules and strong admin controls. Users should not share passwords. Production deployments should hash passwords and enable authentication.</p>
+  <h2>5. Data sharing</h2>
+  <p>We do <strong>not sell</strong> personal user data. Data may be shared only as follows:</p>
+  <ul>
+    <li><strong>Service administrator:</strong> to run approvals, wallet management, and support</li>
+    <li><strong>Mapped distributor</strong> (if your account is linked): limited retailer activity needed for commission / wallet support workflows</li>
+    <li><strong>Infrastructure providers:</strong> Google Firebase / Google Cloud as the hosting platform for authentication and database storage</li>
+    <li><strong>Payment rails you choose:</strong> if you pay via UPI / bank transfer, your bank or UPI app processes the payment; we only store the reference (e.g. UTR) you submit for verification</li>
+    <li><strong>Legal requirement:</strong> if required by applicable law or valid legal process</li>
+  </ul>
 
-    <h2>6. Your choices</h2>
-    <ul>
-      <li>You can stop using the extension and request account deactivation from the admin/support contact shown in the app.</li>
-      <li>Do not use the extension if you do not agree with this policy.</li>
-    </ul>
+  <h2>6. Data retention</h2>
+  <p>Account and wallet records are retained while your account remains active and as needed for token accounting and dispute handling. Usage logs may be retained for operational history. You may request account closure or correction via the in-extension support contact; the administrator will process requests within a reasonable time, subject to legal and accounting needs.</p>
 
-    <h2>7. Government portals</h2>
-    <p>This extension runs only on official Agristack domains and reads page content needed to build a printable card. It is not affiliated with the Government of India. Users must comply with portal terms and local law.</p>
+  <h2>7. User controls &amp; rights</h2>
+  <ul>
+    <li>Access or update basic profile details through the product flows where available</li>
+    <li>Request correction of account data via support</li>
+    <li>Request account deactivation / deletion via support (subject to pending payments or legal holds)</li>
+    <li>Uninstall the extension at any time from Chrome; local storage is removed with the extension data according to Chrome’s uninstall behavior</li>
+  </ul>
 
-    <h2>8. Contact</h2>
-    <p>For privacy requests, contact the support number / WhatsApp shown inside the extension after login or on the wallet page.</p>
+  <h2>8. Children’s privacy</h2>
+  <p>This product is intended for adult authorized service operators (retailers / distributors). It is not directed at children under 13. We do not knowingly collect data from children.</p>
 
-    <p style="margin-top:20px"><a href="terms.html">Terms of Use</a> · <a href="login.html">Login</a></p>
-  </div>
+  <h2>9. Security</h2>
+  <p>We use HTTPS, access controls, and rate limits to reduce abuse. No method of transmission or storage is 100% secure; please use a strong password and do not share credentials.</p>
+
+  <h2>10. Chrome permissions (why we need them)</h2>
+  <ul>
+    <li><strong>storage</strong> — save login session and preferences on your device</li>
+    <li><strong>activeTab / host permissions</strong> (listed government portals only) — read the page you already opened so a card layout can be generated; not used to read unrelated websites</li>
+  </ul>
+
+  <h2>11. Third-party portals</h2>
+  <p>Government websites (for example Agristack, RajSSP, RCMS) are operated by their respective authorities. Their own privacy policies apply to data those sites process. This extension does not replace those policies.</p>
+
+  <h2>12. International processing</h2>
+  <p>Backend hosting may process data in data centers used by Google Firebase. By using the extension you understand that account and wallet data are processed on that infrastructure for the purposes above.</p>
+
+  <h2>13. Changes to this policy</h2>
+  <p>We may update this policy when features or legal requirements change. The “Last updated” date will be revised. Continued use after an update means you accept the revised policy.</p>
+
+  <h2>14. Contact</h2>
+  <p>For privacy questions, data access, correction, or deletion requests, use the <strong>Help / WhatsApp</strong> support control inside the extension (number configured by the administrator), or the support URL published on the Chrome Web Store listing.</p>
 </body>
 </html>
